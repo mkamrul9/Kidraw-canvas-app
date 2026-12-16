@@ -1,0 +1,8 @@
+.env*
+research/
+tmp/
+output/
+scratch/
+.codex-attachments/
+debug.log
+*.tsbuildinfo

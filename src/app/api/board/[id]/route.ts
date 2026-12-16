@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/features/auth/config';
 import prisma from '@/shared/lib/prisma';
 import { getBoardAccess } from '@/features/board/services/board-access';
+import { STUDY_BOARD_ID } from '@/features/canvas/lib/study-board';
 
 export const dynamic = 'force-dynamic';
 
@@ -50,6 +51,9 @@ export async function POST(
         }
 
         const { id } = await params;
+        if (id === STUDY_BOARD_ID && process.env.STUDY_AUTOSAVE_ENABLED === 'true') {
+            return NextResponse.json({ error: 'This study board requires revision-checked saves.' }, { status: 409 });
+        }
         const body = await request.json();
         const { layers, backgroundColor, thumbnail } = body;
 

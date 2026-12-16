@@ -19,7 +19,8 @@ import VersionHistoryModal from '@/features/canvas/components/VersionHistoryModa
 import AiDiagramGeneratorModal from '@/features/canvas/components/AiDiagramGeneratorModal';
 
 export default function ActionToolbar() {
-    const { activeTool, setActiveTool, clear, saveToCloud, isSaving, boardId, isLocked, toggleLock, selectedLayerIds, selectedLayerId, layers, groupLayers, ungroupLayers, isSketchMode, toggleSketchMode, setExportCodeContent, alignSelectedLayers, updateLayer, saveHistory, setIsPresenting, activeFontFamily, setActiveFontFamily, activeDashPattern, setActiveDashPattern, bringForward, sendBackward, bringToFront, sendToBack } = useCanvasStore();
+    const { activeTool, setActiveTool, clear, saveToCloud, isSaving, studyStatus, boardId, isLocked, toggleLock, selectedLayerIds, selectedLayerId, layers, groupLayers, ungroupLayers, isSketchMode, toggleSketchMode, setExportCodeContent, alignSelectedLayers, updateLayer, saveHistory, setIsPresenting, activeFontFamily, setActiveFontFamily, activeDashPattern, setActiveDashPattern, bringForward, sendBackward, bringToFront, sendToBack } = useCanvasStore();
+    const studyLabels = { opening: 'Opening study journal', pending: 'Changes pending', local: 'Saved on this device', synced: 'Cloud synced', conflict: 'Save conflict', error: 'Could not save on this device' };
     const [resetOpen, setResetOpen] = useState(false);
     const [isMobileExpanded, setIsMobileExpanded] = useState(false);
     const [importMermaidOpen, setImportMermaidOpen] = useState(false);
@@ -440,14 +441,18 @@ export default function ActionToolbar() {
                 <div className="flex items-center justify-center w-10 h-10 select-none">
                     <Tooltip>
                         <TooltipTrigger asChild>
-                            {isSaving ? (
+                            {isSaving || studyStatus === 'pending' || studyStatus === 'opening' ? (
                                 <Loader2 className="w-4 h-4 animate-spin text-blue-400" />
+                            ) : studyStatus === 'error' || studyStatus === 'conflict' ? (
+                                <Cloud className="w-4 h-4 text-red-400" />
+                            ) : studyStatus === 'local' ? (
+                                <Cloud className="w-4 h-4 text-amber-400" />
                             ) : (
                                 <CheckCircle2 className="w-4 h-4 text-emerald-400 opacity-50" />
                             )}
                         </TooltipTrigger>
                         <TooltipContent side="bottom" className="bg-slate-900 border-slate-700 text-white text-xs">
-                            {isSaving ? "Saving to Cloud..." : "Cloud Synced"}
+                            {studyStatus ? studyLabels[studyStatus] : isSaving ? "Saving to Cloud..." : "Cloud Synced"}
                         </TooltipContent>
                     </Tooltip>
                 </div>

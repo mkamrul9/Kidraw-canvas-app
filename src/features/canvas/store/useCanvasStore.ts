@@ -3,6 +3,12 @@ import { toast } from 'sonner';
 import { v4 as uuidv4 } from 'uuid';
 import { Layer, Color, Tool, ShapeType } from '@/features/canvas/types';
 import { GuideLine } from '@/features/canvas/utils/snapping';
+import { STUDY_BOARD_ID } from '@/features/canvas/lib/study-board';
+import { StudyJournal, type StudyStatus } from '@/features/canvas/lib/study-journal';
+
+const studyEnabled = process.env.NEXT_PUBLIC_STUDY_AUTOSAVE_ENABLED === 'true';
+let studyJournal: StudyJournal | null = null;
+let studyOpening: Promise<{ layers: Layer[]; backgroundColor: string }> | null = null;
 
 // Throttling mechanism for drawing updates to prevent network spam
 let updateTimeout: NodeJS.Timeout | null = null;
@@ -63,6 +69,7 @@ interface CanvasState {
     layers: Layer[];
     isDrawing: boolean;
     isSaving: boolean;
+    studyStatus: StudyStatus | null;
     boardId: string | null;
     boardTitle: string;
     activeDashPattern: number[];
@@ -177,6 +184,7 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
     boardGeneration: 0,
     isDrawing: false,
     isSaving: false,
+    studyStatus: null,
     boardId: null,
     boardTitle: 'Untitled Board',
     activeDashPattern: [],
@@ -244,6 +252,9 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
     setBoardId: (id) => {
         const { boardId, boardGeneration } = get();
         if (boardId !== id) {
+            studyJournal?.close();
+            studyJournal = null;
+            studyOpening = null;
             if (autoSaveTimeout) {
                 clearTimeout(autoSaveTimeout);
                 autoSaveTimeout = null;
@@ -253,6 +264,7 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
                 boardGeneration: boardGeneration + 1,
                 selectedLayerIds: [],
                 selectedLayerId: null,
+                studyStatus: null,
             });
         }
     },
@@ -514,6 +526,11 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
 
         // Auto-save debounced with generation scoping and immutable snapshot (prevents F05)
         if (boardId) {
+            if (studyEnabled && boardId === STUDY_BOARD_ID) {
+                if (studyJournal) studyJournal.save({ layers, backgroundColor });
+                else set({ studyStatus: 'error' });
+                return;
+            }
             if (autoSaveTimeout) clearTimeout(autoSaveTimeout);
             const currentGen = boardGeneration;
             const targetBoardId = boardId;
@@ -539,6 +556,7 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
                 historyStep: historyStep - 1,
                 layers: history[historyStep - 1],
             });
+            if (studyEnabled && get().boardId === STUDY_BOARD_ID) studyJournal?.save({ layers: get().layers, backgroundColor: get().backgroundColor });
         }
     },
 
@@ -549,6 +567,7 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
                 historyStep: historyStep + 1,
                 layers: history[historyStep + 1],
             });
+            if (studyEnabled && get().boardId === STUDY_BOARD_ID) studyJournal?.save({ layers: get().layers, backgroundColor: get().backgroundColor });
         }
     },
 
@@ -559,6 +578,7 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
                 historyStep: step,
                 layers: history[step],
             });
+            if (studyEnabled && get().boardId === STUDY_BOARD_ID) studyJournal?.save({ layers: get().layers, backgroundColor: get().backgroundColor });
         }
     },
 
@@ -644,6 +664,12 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
             return;
         }
 
+        if (studyEnabled && boardId === STUDY_BOARD_ID) {
+            if (studyJournal) studyJournal.save(snapshot ?? { layers: current.layers, backgroundColor: current.backgroundColor });
+            else set({ studyStatus: 'error' });
+            return;
+        }
+
         set({ isSaving: true });
         try {
             const layers = snapshot ? snapshot.layers : current.layers;
@@ -676,6 +702,32 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
 
     loadFromCloud: async (boardId: string) => {
         const requestGen = get().boardGeneration;
+        if (studyEnabled && boardId === STUDY_BOARD_ID) {
+            set({ isReadOnly: true, studyStatus: 'opening' });
+            try {
+                if (!studyJournal) {
+                    studyJournal = new StudyJournal(boardId, (status) => {
+                        if (get().boardId === boardId && get().boardGeneration === requestGen) set({ studyStatus: status });
+                    });
+                    studyOpening = studyJournal.open();
+                }
+                const journal = studyJournal;
+                const snapshot = await studyOpening!;
+                if (get().boardId !== boardId || get().boardGeneration !== requestGen) { journal.close(); return; }
+                set({ layers: snapshot.layers, backgroundColor: snapshot.backgroundColor,
+                    history: [snapshot.layers], historyStep: 0, boardTitle: 'TSE Autosave Study - Synthetic Board',
+                    isReadOnly: false, permissionRole: 'owner' });
+            } catch (error) {
+                if (get().boardId !== boardId || get().boardGeneration !== requestGen) return;
+                studyJournal?.close();
+                studyJournal = null;
+                studyOpening = null;
+                set({ studyStatus: 'error', isReadOnly: true });
+                console.error('Could not open study journal', error);
+                toast.error('Could not open the study board journal.');
+            }
+            return;
+        }
         try {
             const res = await fetch(`/api/board/${boardId}`);
             if (res.status === 403) {

@@ -1,0 +1,19 @@
+import { StudyJournal, type StudySnapshot } from '../../src/features/canvas/lib/study-journal';
+
+const status = document.querySelector('#status')!;
+const content = document.querySelector('#content')!;
+let journal: StudyJournal;
+Object.assign(window, {
+    study: {
+        async open() {
+            journal = new StudyJournal('test-board', (value) => { status.textContent = value; });
+            const snapshot = await journal.open();
+            content.textContent = snapshot.backgroundColor;
+        },
+        edit(color: string) {
+            content.textContent = color;
+            journal.save({ layers: [], backgroundColor: color } as StudySnapshot);
+        },
+        close() { journal.close(); },
+    },
+});
