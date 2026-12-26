@@ -1,13 +1,14 @@
 'use client';
 
 import { useCanvasStore } from '@/features/canvas/store/useCanvasStore';
+import { animateView } from '@/features/canvas/lib/animate-view';
 import { ChevronLeft, ChevronRight, X, Play } from 'lucide-react';
 import { useEffect, useState, useMemo } from 'react';
 import { Button } from '@/shared/components/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/shared/components/ui/tooltip';
 
 export default function PresentationHUD() {
-    const { isPresenting, setIsPresenting, layers, setCamera, zoom, setZoom } = useCanvasStore();
+    const { isPresenting, setIsPresenting, layers } = useCanvasStore();
     const [currentIndex, setCurrentIndex] = useState(0);
 
     const frames = useMemo(() => {
@@ -50,14 +51,13 @@ export default function PresentationHUD() {
                 const centerX = frame.x + (frame.width || 0) / 2;
                 const centerY = frame.y + (frame.height || 0) / 2;
                 
-                setZoom(newZoom);
-                setCamera({
-                    x: -centerX * newZoom + window.innerWidth / 2,
-                    y: -centerY * newZoom + window.innerHeight / 2
+                animateView({
+                    zoom: newZoom,
+                    camera: { x: -centerX * newZoom + window.innerWidth / 2, y: -centerY * newZoom + window.innerHeight / 2 },
                 });
             }
         }
-    }, [isPresenting, currentIndex, frames, setCamera, setZoom]);
+    }, [isPresenting, currentIndex, frames]);
 
     const handleNext = () => {
         if (frames.length === 0) return;
@@ -73,7 +73,7 @@ export default function PresentationHUD() {
 
     if (frames.length === 0) {
         return (
-            <div className="absolute bottom-8 left-1/2 -translate-x-1/2 z-[200] bg-popover border border-border rounded-2xl shadow-lg flex items-center p-4">
+            <div className="absolute bottom-8 left-1/2 -translate-x-1/2 z-[200] bg-popover border border-border rounded-2xl shadow-lg flex items-center p-4 animate-in fade-in slide-in-from-bottom-4 duration-300 ease-out">
                 <span className="text-foreground font-medium">Presenting shows one frame at a time. Add a frame from More tools first.</span>
                 <Button variant="ghost" onClick={() => setIsPresenting(false)} className="ml-4 text-primary hover:bg-primary/10">Exit</Button>
             </div>
@@ -82,7 +82,7 @@ export default function PresentationHUD() {
 
     return (
         <TooltipProvider delayDuration={200}>
-            <div className="absolute bottom-8 left-1/2 -translate-x-1/2 z-[200] bg-popover border border-border rounded-2xl shadow-lg flex items-center p-2 gap-2 transition-all">
+            <div className="absolute bottom-8 left-1/2 -translate-x-1/2 z-[200] bg-popover border border-border rounded-2xl shadow-lg flex items-center p-2 gap-2 animate-in fade-in slide-in-from-bottom-4 duration-300 ease-out">
                 <Tooltip>
                     <TooltipTrigger asChild>
                         <Button

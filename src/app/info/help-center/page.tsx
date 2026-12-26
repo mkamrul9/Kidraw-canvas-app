@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import AppHeader from '@/shared/components/AppHeader';
 import Footer from '@/shared/components/Footer';
+import { MAX_NOTEBOOKS, MAX_PAGES } from '@/features/notes/limits';
 import { SHORTCUTS } from '@/features/canvas/constants/shortcuts';
 
 export const metadata: Metadata = { title: 'Help – Kidraw' };
@@ -11,6 +12,7 @@ const QUESTIONS = [
     ['How is my work saved?', 'By itself, about a second after each change. If the connection drops, changes stay on your device and are saved once you are back online.'],
     ['How do I work on a board with others?', 'Press Share on the board. Invite people by email, or turn on the link and choose whether it lets people view or edit.'],
     ['Who can see my notebooks?', 'Only you. Notebooks cannot be shared yet.'],
+    ['How much can I store?', `Up to ${MAX_NOTEBOOKS} notebooks with ${MAX_PAGES} pages each, and a set amount of space for everything in them. Settings shows how much you have used. When the space is full you can still read, shorten and delete, and new work waits on your device until there is room.`],
     ['I deleted something. Can I get it back?', 'Boards and notebooks stay in Trash on the home page until you delete them forever. Single notebook pages are deleted right away.'],
 ];
 

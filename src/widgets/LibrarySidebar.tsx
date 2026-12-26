@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useCanvasStore } from '@/features/canvas/store/useCanvasStore';
 import { LIBRARY_ITEMS, LibraryItem } from '@/features/canvas/constants/library';
 import { Button } from '@/shared/components/ui/button';
+import { Reveal } from '@/shared/components/Reveal';
 import { useBoardPanels } from '@/features/canvas/store/useBoardPanels';
 import { Shapes, X, Search } from 'lucide-react';
 import { toast } from 'sonner';
@@ -132,12 +133,12 @@ export default function LibrarySidebar() {
         }
     };
 
-    if (panel !== 'library') return null;
-
     return (
         <>
             {/* SIDEBAR PANEL */}
-            <div
+            <Reveal
+                open={panel === 'library'}
+                from="left"
                 className="absolute inset-x-2 top-16 bottom-32 z-[95] flex flex-col overflow-hidden rounded-xl border bg-popover shadow-lg sm:inset-x-auto sm:left-3 sm:bottom-16 sm:w-80"
             >
                 {/* Header */}
@@ -235,7 +236,7 @@ export default function LibrarySidebar() {
                         ))
                     )}
                 </div>
-            </div>
+            </Reveal>
         </>
     );
 }

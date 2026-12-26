@@ -160,7 +160,7 @@ export default function PropertiesPanel() {
         <div
             role="toolbar"
             aria-label={first ? 'Selection options' : 'Tool options'}
-            className="pointer-events-auto flex max-w-full items-center overflow-x-auto rounded-xl border bg-popover p-1 shadow-md [scrollbar-width:none]"
+            className="pointer-events-auto flex max-w-full animate-in fade-in slide-in-from-bottom-2 duration-200 ease-out items-center overflow-x-auto rounded-xl border bg-popover p-1 shadow-md [scrollbar-width:none]"
         >
             {activeTool === 'shape' && !first && (
                 <>

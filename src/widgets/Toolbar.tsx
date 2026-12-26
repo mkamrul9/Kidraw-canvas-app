@@ -32,7 +32,7 @@ export default function Toolbar() {
     );
 
     return (
-        <div role="toolbar" aria-label="Tools" className="pointer-events-auto flex items-center gap-0.5 rounded-2xl border bg-popover p-1 shadow-lg">
+        <div role="toolbar" aria-label="Tools" className="pointer-events-auto flex animate-in fade-in slide-in-from-bottom-4 duration-300 ease-out items-center gap-0.5 rounded-2xl border bg-popover p-1 shadow-lg">
             {tool('select', 'Select', MousePointer2, 'V')}
             {tool('hand', 'Move around', Hand, 'H')}
             {!isReadOnly && (

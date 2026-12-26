@@ -7,7 +7,11 @@ import { Toaster } from "@/shared/components/ui/sonner";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 
+const siteUrl = process.env.NEXTAUTH_URL;
+
 export const metadata: Metadata = {
+    // Share images need full addresses. Vercel fills this in by itself when it is left out.
+    ...(siteUrl && URL.canParse(siteUrl) ? { metadataBase: new URL(siteUrl) } : {}),
     title: "Kidraw – Notes and whiteboards",
     description: "Type and write by hand in notebooks, mark up PDFs, and draw together on an endless whiteboard.",
 };

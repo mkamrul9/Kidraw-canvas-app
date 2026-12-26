@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useMemo, useState, useTransition } from 'react';
+import { ViewTransition, startTransition, useEffect, useMemo, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Ellipsis, FileText, Loader2, NotebookPen, PenTool, Pencil, Plus, RotateCcw, Search, Shapes, Trash2, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import AppHeader from '@/shared/components/AppHeader';
+import { Opens } from '@/shared/components/Opens';
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog';
 import { Button } from '@/shared/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
@@ -15,6 +16,7 @@ import { cn } from '@/shared/lib/utils';
 import { createNewBoard } from '@/features/dashboard/actions/board-actions';
 import type { PageHit } from '@/app/api/search/route';
 import type { Cover } from '@/features/notes/types';
+import { formatSize, isNearlyFull, type Usage } from '@/features/notes/limits';
 import type { LibraryItem } from './library';
 
 const TABS = [
@@ -50,7 +52,7 @@ async function send(url: string, method: string, body?: unknown) {
 }
 const report = (error: unknown) => void toast.error(error instanceof TypeError ? 'No connection. Please try again.' : (error as Error).message);
 
-export default function HomeView({ items: initial }: { items: LibraryItem[] }) {
+export default function HomeView({ items: initial, usage }: { items: LibraryItem[]; usage: Usage }) {
     const router = useRouter();
     const [items, setItems] = useState(initial);
     const [tab, setTab] = useState<Tab>('recent');
@@ -72,8 +74,9 @@ export default function HomeView({ items: initial }: { items: LibraryItem[] }) {
         return items.filter((item) => belongs[tab](item) && (!text || item.title.toLowerCase().includes(text)));
     }, [items, tab, query]);
 
+    // Inside a transition, so cards glide to their new places.
     const patch = (target: LibraryItem, values: Partial<LibraryItem>) =>
-        setItems((all) => all.map((item) => (item.id === target.id ? { ...item, ...values } : item)));
+        startTransition(() => setItems((all) => all.map((item) => (item.id === target.id ? { ...item, ...values } : item))));
 
     const createNotebook = () => startCreating(async () => {
         try {
@@ -102,7 +105,10 @@ export default function HomeView({ items: initial }: { items: LibraryItem[] }) {
         }
     };
     const deleteForever = (item: LibraryItem) =>
-        send(`${apiUrl(item)}?permanent=1`, 'DELETE').then(() => setItems((all) => all.filter((other) => other.id !== item.id))).catch(report);
+        send(`${apiUrl(item)}?permanent=1`, 'DELETE').then(() => {
+            startTransition(() => setItems((all) => all.filter((other) => other.id !== item.id)));
+            router.refresh(); // Brings the storage numbers up to date.
+        }).catch(report);
     const rename = async (item: LibraryItem, title: string) => {
         setRenaming(null);
         if (!title || title === item.title) return;
@@ -143,11 +149,13 @@ export default function HomeView({ items: initial }: { items: LibraryItem[] }) {
 
                 <nav aria-label="Library" className="mt-5 flex gap-1 overflow-x-auto border-b [scrollbar-width:none]">
                     {TABS.map(({ id, label }) => (
-                        <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)} className={cn('-mb-px border-b-2 border-transparent px-3 py-2.5 text-sm whitespace-nowrap text-muted-foreground hover:text-foreground', tab === id && 'border-primary font-medium text-foreground')}>
+                        <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} onClick={() => startTransition(() => setTab(id))} className={cn('relative px-3 py-2.5 text-sm whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground', tab === id && 'font-medium text-foreground')}>
                             {label}
+                            {tab === id && <ViewTransition name="library-tab" share="glide" default="none"><span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-primary" /></ViewTransition>}
                         </button>
                     ))}
                 </nav>
+                <UsageNote usage={usage} always={tab === 'notebooks' || tab === 'trash'} />
 
                 {hits.length > 0 && tab !== 'trash' && (
                     <section className="mt-6">
@@ -171,7 +179,9 @@ export default function HomeView({ items: initial }: { items: LibraryItem[] }) {
                 {visible.length > 0 ? (
                     <ul className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3 sm:gap-6 lg:grid-cols-4">
                         {visible.map((item) => (
-                            <Card key={`${item.kind}-${item.id}`} item={item} onRename={setRenaming} onTrash={moveToTrash} onRestore={restore} onDelete={setDeleting} />
+                            <ViewTransition key={`${item.kind}-${item.id}`} enter="card" exit="card" update="glide" default="none">
+                                <Card item={item} onRename={setRenaming} onTrash={moveToTrash} onRestore={restore} onDelete={setDeleting} />
+                            </ViewTransition>
                         ))}
                     </ul>
                 ) : isEmpty && tab !== 'trash' && tab !== 'shared' && !query ? (
@@ -231,9 +241,22 @@ function usePageSearch(query: string): PageHit[] {
     return text.length >= 2 && result.query === text ? result.hits : [];
 }
 
+/** Storage in use: always on the tabs about notebooks, elsewhere only when it is running out. */
+function UsageNote({ usage, always }: { usage: Usage; always: boolean }) {
+    const warn = isNearlyFull(usage);
+    if (!always && !warn) return null;
+    return (
+        <p className={cn('mt-3 text-xs text-muted-foreground', warn && 'text-amber-700 dark:text-amber-400')}>
+            {warn && 'Almost full: '}
+            {usage.notebooks} of {usage.maxNotebooks} notebooks, {formatSize(usage.bytes)} of {formatSize(usage.maxBytes)} used
+            {warn && '. Delete items forever from Trash to make room.'}
+        </p>
+    );
+}
+
 function StartCard({ icon: Icon, title, text, ...button }: { icon: typeof Plus; title: string; text: string; disabled: boolean; onClick: () => void }) {
     return (
-        <button type="button" {...button} className="rounded-2xl border bg-card p-6 text-left transition-colors hover:border-primary disabled:opacity-60">
+        <button type="button" {...button} className="rounded-2xl border bg-card p-6 text-left transition duration-200 ease-out hover:-translate-y-0.5 hover:border-primary hover:shadow-lg disabled:opacity-60">
             <Icon className="size-7 text-primary" />
             <span className="mt-4 block font-semibold">{title}</span>
             <span className="mt-1 block text-sm text-muted-foreground">{text}</span>
@@ -252,7 +275,7 @@ type CardProps = {
 function Card({ item, onRename, onTrash, onRestore, onDelete }: CardProps) {
     const isBoard = item.kind === 'board';
     const picture = isBoard ? (
-        <span className="flex aspect-[8/5] items-center justify-center overflow-hidden rounded-xl border bg-white text-slate-300">
+        <span className="flex aspect-[8/5] items-center justify-center overflow-hidden rounded-xl border bg-white text-slate-300 transition duration-200 ease-out group-hover:shadow-lg">
             {item.hasThumbnail
                 // eslint-disable-next-line @next/next/no-img-element
                 ? <img src={`/api/board/${item.id}/thumbnail?v=${Date.parse(item.updatedAt)}`} alt="" loading="lazy" className="size-full object-cover" />
@@ -260,7 +283,7 @@ function Card({ item, onRename, onTrash, onRestore, onDelete }: CardProps) {
         </span>
     ) : (
         <span className="flex aspect-[8/5] items-center justify-center rounded-xl bg-muted">
-            <span className={cn('relative flex h-[82%] w-[42%] items-end rounded-r-lg rounded-l-sm p-2 shadow-md', COVER_COLORS[item.cover])}>
+            <span className={cn('relative flex h-[82%] w-[42%] items-end rounded-r-lg rounded-l-sm p-2 shadow-md transition duration-200 ease-out group-hover:-translate-y-1 group-hover:-rotate-1 group-hover:shadow-xl', COVER_COLORS[item.cover])}>
                 <span className="absolute inset-y-0 left-2 w-px bg-white/40" />
                 <NotebookPen className="ml-auto size-4 text-white/80" />
             </span>
@@ -279,7 +302,7 @@ function Card({ item, onRename, onTrash, onRestore, onDelete }: CardProps) {
         <li className="group relative">
             {item.deleted
                 ? <div className="opacity-70">{picture}<span className="mt-2 block">{caption}</span></div>
-                : <Link href={pageUrl(item)} className="block rounded-xl outline-offset-4">{picture}<span className="mt-2 block">{caption}</span></Link>}
+                : <Link href={pageUrl(item)} className="block rounded-xl outline-offset-4"><Opens id={item.id}>{picture}</Opens><span className="mt-2 block">{caption}</span></Link>}
             {!item.shared && (
                 <DropdownMenu>
                     <DropdownMenuTrigger asChild>

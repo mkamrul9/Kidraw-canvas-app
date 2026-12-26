@@ -1,6 +1,8 @@
 <div align="center">
 
-# 🎨 Kidraw
+<img src="public/icon-192.png" width="88" alt="Kidraw logo" />
+
+# Kidraw
 
 **The infinite visual workspace for modern engineering teams.**
 
@@ -107,6 +109,9 @@ GITHUB_ID="your_github_oauth_client_id"
 GITHUB_SECRET="your_github_oauth_client_secret"
 GOOGLE_CLIENT_ID="your_google_oauth_client_id"
 GOOGLE_CLIENT_SECRET="your_google_oauth_client_secret"
+
+# Optional: notebook storage per person in MB (100 when left out)
+# NOTES_STORAGE_MB="100"
 ```
 
 ### 4. Initialize the Database

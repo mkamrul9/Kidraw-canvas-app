@@ -15,7 +15,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
     return (
         <main className="flex min-h-dvh flex-col items-center justify-center p-6">
             <div className="w-full max-w-sm">
-                <Link href="/" aria-label="Kidraw home" className="flex justify-center"><KidrawLogo iconSize={24} textClassName="text-2xl font-bold tracking-tight" /></Link>
+                <Link href="/" aria-label="Kidraw home" className="flex justify-center"><KidrawLogo size={40} textClassName="text-2xl" /></Link>
                 <h1 className="mt-8 mb-6 text-center text-lg font-medium">Sign in or create an account</h1>
                 {typeof error === 'string' && <p role="alert" className="mb-4 rounded-lg bg-destructive/10 p-3 text-sm text-destructive">{ERRORS[error] ?? 'Sign-in did not work. Please try again.'}</p>}
                 {/* NextAuth only follows callback addresses on this site. */}

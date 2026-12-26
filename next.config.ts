@@ -3,6 +3,8 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   allowedDevOrigins: ["192.168.0.103"],
   poweredByHeader: false,
+  // Lets page changes animate. Browsers without support switch pages at once.
+  experimental: { viewTransition: true },
   async headers() {
     return [
       {

@@ -19,7 +19,7 @@ export default function LandingPage() {
             <AppHeader />
             <main>
                 <section className="mx-auto grid max-w-6xl items-center gap-12 px-4 py-16 sm:px-6 lg:grid-cols-2 lg:py-24">
-                    <div>
+                    <div className="animate-rise">
                         <h1 className="text-4xl font-bold tracking-tight text-balance sm:text-5xl">Notes and whiteboards, by hand or by keyboard</h1>
                         <p className="mt-5 max-w-lg text-lg text-muted-foreground">Kidraw gives you notebooks you can write and type in, and an endless whiteboard to draw on with others.</p>
                         <div className="mt-8 flex flex-wrap gap-3">
@@ -32,7 +32,7 @@ export default function LandingPage() {
                 <section className="border-t bg-muted/40">
                     <ul className="mx-auto grid max-w-6xl gap-x-10 gap-y-10 px-4 py-16 sm:grid-cols-2 sm:px-6 lg:grid-cols-3">
                         {POINTS.map(({ icon: Icon, title, text }) => (
-                            <li key={title}>
+                            <li key={title} className="rise-on-scroll">
                                 <Icon className="size-6 text-primary" />
                                 <h2 className="mt-3 font-semibold">{title}</h2>
                                 <p className="mt-1 text-sm text-muted-foreground">{text}</p>
@@ -49,7 +49,7 @@ export default function LandingPage() {
 /** A small notebook page and board, drawn with the app's own page style. */
 function Picture() {
     return (
-        <div aria-hidden className="relative mx-auto h-80 w-full max-w-md text-slate-800 sm:h-96">
+        <div aria-hidden className="relative mx-auto h-80 animate-rise [animation-delay:120ms] w-full max-w-md text-slate-800 sm:h-96">
             <div className="absolute top-0 right-0 h-56 w-72 rounded-2xl border bg-white bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:16px_16px] shadow-lg">
                 <div className="absolute top-8 left-28 rounded-md bg-violet-200 px-5 py-3 text-xs font-medium">Idea</div>
                 <svg className="absolute inset-0 size-full" fill="none" stroke="#475569" strokeWidth="2"><path d="M195 52h26v68m-5-7 5 7 5-7" /></svg>

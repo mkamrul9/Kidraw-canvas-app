@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Copy, Ellipsis, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/shared/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/shared/components/ui/dropdown-menu';
+import { Reveal } from '@/shared/components/Reveal';
 import { cn } from '@/shared/lib/utils';
 import { useNotebookStore } from '../store/useNotebookStore';
 import { PAGE_WIDTH, type PageSummary } from '../types';
@@ -11,16 +12,16 @@ import { StaticPage } from './StaticPage';
 
 const THUMB_WIDTH = 124;
 
-type Props = { onPick: () => void; onDelete: (page: PageSummary) => void };
+type Props = { open: boolean; onPick: () => void; onDelete: (page: PageSummary) => void };
 
-export default function PageSidebar({ onPick, onDelete }: Props) {
+export default function PageSidebar({ open, onPick, onDelete }: Props) {
     const { notebook, pages, activePageId, select, addPage, movePage } = useNotebookStore();
     const [dragged, setDragged] = useState<string | null>(null);
     const [target, setTarget] = useState<string | null>(null);
     if (!notebook) return null;
 
     return (
-        <aside aria-label="Pages" className="absolute inset-y-0 left-0 z-20 flex w-44 shrink-0 flex-col border-r bg-background shadow-lg md:static md:shadow-none">
+        <Reveal open={open} from="left" role="complementary" aria-label="Pages" className={cn('absolute inset-y-0 left-0 z-20 flex w-44 shrink-0 flex-col border-r bg-background shadow-lg md:shadow-none', open && 'md:static')}>
             <ol className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
                 {pages.map((page, index) => (
                     <li
@@ -57,7 +58,7 @@ export default function PageSidebar({ onPick, onDelete }: Props) {
             <div className="border-t p-3">
                 <Button variant="outline" className="w-full" onClick={() => void addPage({ afterId: pages.at(-1)?.id }).then((page) => page && onPick())}><Plus />Add page</Button>
             </div>
-        </aside>
+        </Reveal>
     );
 }
 

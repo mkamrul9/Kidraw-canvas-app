@@ -5,6 +5,7 @@ import { signOut, useSession } from 'next-auth/react';
 import { useTheme } from 'next-themes';
 import { toast } from 'sonner';
 import { deleteAccount, updateProfileName } from '@/features/user/actions/user-actions';
+import { NEARLY_FULL, formatSize, type Usage } from '@/features/notes/limits';
 import { Button } from '@/shared/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/shared/components/ui/dialog';
 import { Input } from '@/shared/components/ui/input';
@@ -12,7 +13,7 @@ import { Input } from '@/shared/components/ui/input';
 const THEMES = [['light', 'Light'], ['dark', 'Dark'], ['system', 'Same as device']] as const;
 const PROVIDERS: Record<string, string> = { github: 'GitHub', google: 'Google' };
 
-export default function SettingsForm({ name, email, providers }: { name: string; email: string; providers: string[] }) {
+export default function SettingsForm({ name, email, providers, usage }: { name: string; email: string; providers: string[]; usage: Usage }) {
     const { update } = useSession();
     const { theme, setTheme } = useTheme();
     // The chosen theme is only known in the browser.
@@ -54,6 +55,10 @@ export default function SettingsForm({ name, email, providers }: { name: string;
                     ))}
                 </div>
             </Section>
+            <Section title="Notebook storage" text="Items in Trash count until you delete them forever.">
+                <Meter label="Notebooks" value={usage.notebooks} max={usage.maxNotebooks} text={`${usage.notebooks} of ${usage.maxNotebooks}`} />
+                <Meter label="Space" value={usage.bytes} max={usage.maxBytes} text={`${formatSize(usage.bytes)} of ${formatSize(usage.maxBytes)}`} />
+            </Section>
             <Section title="Sign-in" text={email}>
                 <p className="text-sm text-muted-foreground">{providers.length ? `Connected with ${providers.map((provider) => PROVIDERS[provider] ?? provider).join(' and ')}.` : 'No sign-in provider connected.'}</p>
             </Section>
@@ -73,6 +78,17 @@ export default function SettingsForm({ name, email, providers }: { name: string;
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+        </div>
+    );
+}
+
+function Meter({ label, value, max, text }: { label: string; value: number; max: number; text: string }) {
+    return (
+        <div>
+            <div className="mb-1.5 flex justify-between text-sm"><span>{label}</span><span className="text-muted-foreground tabular-nums">{text}</span></div>
+            <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={max} aria-valuenow={Math.min(value, max)} aria-valuetext={text} className="h-2 overflow-hidden rounded-full bg-muted">
+                <div className={`h-full origin-left animate-grow rounded-full ${value >= max * NEARLY_FULL ? 'bg-amber-500' : 'bg-primary'}`} style={{ width: `${Math.min(100, (value / max) * 100)}%` }} />
+            </div>
         </div>
     );
 }

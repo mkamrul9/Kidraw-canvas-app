@@ -112,7 +112,7 @@ export const useNotebookStore = create<NotebookStore>((set, get) => ({
         const task = PageSync.open(notebook.id, pageId, owner, {
             onMerged: (content) => set((state) => ({ open: { ...state.open, [pageId]: { ...content, merged: (state.open[pageId]?.merged ?? 0) + 1 } } })),
             onStatus: () => currentVisit === visit && set({ status: overallStatus() }),
-            onBlocked: (message) => void toast.error(message),
+            onBlocked: (message) => void toast.error(message, { id: 'save-blocked' }),
         }).then(({ sync, content, recovered }) => {
             if (currentVisit !== visit) return void sync.close();
             syncs.set(pageId, sync);

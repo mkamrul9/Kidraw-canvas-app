@@ -6,6 +6,7 @@ import { Eye, Lock, MessageCircle, Play, Share2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useCanvasStore } from '@/features/canvas/store/useCanvasStore';
 import { useBoardPanels } from '@/features/canvas/store/useBoardPanels';
+import { animateView } from '@/features/canvas/lib/animate-view';
 import { useCommentStore } from '@/features/canvas/store/useCommentStore';
 import { usePresenceStore, type PresenceUser } from '@/features/canvas/store/usePresenceStore';
 import KidrawLogo from '@/shared/components/KidrawLogo';
@@ -42,10 +43,10 @@ export default function NavigationHUD() {
     };
 
     return (
-        <header className="pointer-events-none absolute inset-x-2 top-2 z-[100] flex items-start justify-between gap-2 sm:inset-x-3 sm:top-3">
+        <header className="pointer-events-none absolute animate-in fade-in slide-in-from-top-4 duration-300 ease-out inset-x-2 top-2 z-[100] flex items-start justify-between gap-2 sm:inset-x-3 sm:top-3">
             <div className="pointer-events-auto flex min-w-0 items-center gap-1 rounded-xl border bg-popover p-1 shadow-sm">
                 <Link href="/" aria-label="All boards and notebooks" title="All boards and notebooks" className="rounded-lg p-0.5 hover:bg-accent">
-                    <KidrawLogo iconSize={16} showText={false} />
+                    <KidrawLogo showText={false} />
                 </Link>
                 <ActionToolbar />
                 <input
@@ -97,13 +98,13 @@ export default function NavigationHUD() {
 
 function People() {
     const others = Object.values(usePresenceStore((state) => state.others));
-    const { followedUserId, setFollowedUserId, setCamera, zoom } = useCanvasStore();
+    const { followedUserId, setFollowedUserId, zoom } = useCanvasStore();
     if (!others.length) return null;
 
     const follow = (user: PresenceUser) => {
         if (followedUserId === user.userId) return setFollowedUserId(null);
         setFollowedUserId(user.userId);
-        if (user.hasCursor) setCamera({ x: window.innerWidth / 2 - user.x * zoom, y: window.innerHeight / 2 - user.y * zoom });
+        if (user.hasCursor) animateView({ camera: { x: window.innerWidth / 2 - user.x * zoom, y: window.innerHeight / 2 - user.y * zoom } });
     };
 
     return (

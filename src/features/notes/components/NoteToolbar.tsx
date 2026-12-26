@@ -30,7 +30,7 @@ const SIZE_NAMES = ['Thin', 'Medium', 'Thick'];
 
 const Divider = () => <span className="mx-0.5 h-6 w-px shrink-0 bg-border" />;
 const Bar = ({ children, label }: { children: ReactNode; label: string }) => (
-    <div role="toolbar" aria-label={label} className="pointer-events-auto flex max-w-full items-center gap-0.5 overflow-x-auto rounded-xl border bg-popover p-1 shadow-lg [scrollbar-width:none]">
+    <div role="toolbar" aria-label={label} className="pointer-events-auto flex max-w-full animate-in fade-in slide-in-from-bottom-2 duration-200 ease-out items-center gap-0.5 overflow-x-auto rounded-xl border bg-popover p-1 shadow-lg [scrollbar-width:none]">
         {children}
     </div>
 );
@@ -93,7 +93,7 @@ function Colors({ colors, value, onPick }: { colors: string[]; value?: string; o
         <>
             {colors.map((color) => (
                 <button key={color} type="button" aria-label={`Color ${color}`} aria-pressed={value === color} onClick={() => onPick(color)} className="flex size-8 shrink-0 items-center justify-center rounded-lg hover:bg-accent">
-                    <span className={cn('size-5 rounded-full border border-black/10', value === color && 'ring-2 ring-primary ring-offset-2 ring-offset-popover')} style={{ backgroundColor: color }} />
+                    <span className={cn('size-5 rounded-full border border-black/10 transition-transform duration-150', value === color && 'scale-90 ring-2 ring-primary ring-offset-2 ring-offset-popover')} style={{ backgroundColor: color }} />
                 </button>
             ))}
             <label title="More colors" className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg hover:bg-accent focus-within:ring-2 focus-within:ring-ring">
@@ -196,7 +196,7 @@ function SelectionOptions({ controls, pageId }: { controls: PageControls; pageId
     const { selected, setSelected, changeInk } = controls;
     const strokes = useNotebookStore((state) => state.open[pageId]?.strokes) ?? [];
     if (!selected.length) {
-        return <p className="pointer-events-none rounded-full border bg-popover px-3 py-1.5 text-xs text-muted-foreground shadow-sm">Draw a loop around handwriting to move, recolor or delete it</p>;
+        return <p className="pointer-events-none animate-in fade-in slide-in-from-bottom-2 duration-200 ease-out rounded-full border bg-popover px-3 py-1.5 text-xs text-muted-foreground shadow-sm">Draw a loop around handwriting to move, recolor or delete it</p>;
     }
     const isSelected = (id: string) => selected.includes(id);
     return (

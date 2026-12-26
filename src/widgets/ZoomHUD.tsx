@@ -2,8 +2,10 @@
 
 import { useCanvasStore } from '@/features/canvas/store/useCanvasStore';
 import { ZOOM_MAX, ZOOM_MIN, ZOOM_STEP } from '@/features/canvas/constants';
+import { animateView, targetView } from '@/features/canvas/lib/animate-view';
 import { fitView } from '@/features/canvas/lib/fit-view';
 import { Map as MapIcon, Maximize, Redo2, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
+import { Reveal } from '@/shared/components/Reveal';
 import { ToolButton } from '@/shared/components/ToolButton';
 import { useState, useRef, useEffect } from 'react';
 
@@ -189,41 +191,37 @@ function MinimapOverlay() {
 }
 
 export default function ZoomHUD() {
-    const { zoom, setZoom, camera, setCamera, layers, undo, redo, history, historyStep, isLocked, isReadOnly } = useCanvasStore();
+    const { zoom, layers, undo, redo, history, historyStep, isLocked, isReadOnly } = useCanvasStore();
     const [showMinimap, setShowMinimap] = useState(false);
 
     // Keep the middle of the screen where it is while zooming.
     const zoomTo = (next: number) => {
+        const { zoom, camera } = targetView();
         const clamped = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, next));
         const center = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
-        setCamera({ x: center.x - ((center.x - camera.x) / zoom) * clamped, y: center.y - ((center.y - camera.y) / zoom) * clamped });
-        setZoom(clamped);
+        animateView({ zoom: clamped, camera: { x: center.x - ((center.x - camera.x) / zoom) * clamped, y: center.y - ((center.y - camera.y) / zoom) * clamped } });
     };
-    const showEverything = () => {
-        const view = fitView(layers, { width: window.innerWidth, height: window.innerHeight });
-        setZoom(view.zoom);
-        setCamera(view.camera);
-    };
+    const showEverything = () => animateView(fitView(layers, { width: window.innerWidth, height: window.innerHeight }));
 
     return (
         <>
             {!isReadOnly && (
-                <div className="absolute top-16 left-2 z-[90] flex rounded-xl border bg-popover p-1 shadow-sm md:top-auto md:bottom-3 md:left-3">
+                <div className="absolute top-16 left-2 z-[90] flex animate-in fade-in duration-300 ease-out md:slide-in-from-bottom-4 rounded-xl border bg-popover p-1 shadow-sm md:top-auto md:bottom-3 md:left-3">
                     <ToolButton size="sm" icon={<Undo2 />} label="Undo" shortcut="Ctrl Z" onClick={undo} disabled={historyStep === 0 || isLocked} />
                     <ToolButton size="sm" icon={<Redo2 />} label="Redo" shortcut="Ctrl Y" onClick={redo} disabled={historyStep >= history.length - 1 || isLocked} />
                 </div>
             )}
-            <div className="absolute right-3 bottom-3 z-[90] hidden flex-col items-end gap-2 md:flex">
-                {showMinimap && <MinimapOverlay />}
+            <div className="absolute right-3 bottom-3 z-[90] hidden flex-col items-end gap-2 animate-in fade-in slide-in-from-bottom-4 duration-300 ease-out md:flex">
+                <Reveal open={showMinimap} from="bottom"><MinimapOverlay /></Reveal>
                 <div className="flex items-center rounded-xl border bg-popover p-1 shadow-sm">
                     <ToolButton size="sm" icon={<MapIcon />} label="Overview map" onClick={() => setShowMinimap(!showMinimap)} className={showMinimap ? 'bg-accent text-foreground' : ''} />
                     <ToolButton size="sm" icon={<Maximize />} label="Show everything" onClick={showEverything} />
                     <div className="mx-1 h-5 w-px bg-border" />
-                    <ToolButton size="sm" icon={<ZoomOut />} label="Zoom out" onClick={() => zoomTo(zoom / ZOOM_STEP)} />
+                    <ToolButton size="sm" icon={<ZoomOut />} label="Zoom out" onClick={() => zoomTo(targetView().zoom / ZOOM_STEP)} />
                     <button type="button" title="Back to 100%" onClick={() => zoomTo(1)} className="h-8 w-12 rounded-md text-xs font-medium tabular-nums text-muted-foreground hover:bg-accent hover:text-foreground">
                         {Math.round(zoom * 100)}%
                     </button>
-                    <ToolButton size="sm" icon={<ZoomIn />} label="Zoom in" onClick={() => zoomTo(zoom * ZOOM_STEP)} />
+                    <ToolButton size="sm" icon={<ZoomIn />} label="Zoom in" onClick={() => zoomTo(targetView().zoom * ZOOM_STEP)} />
                 </div>
             </div>
         </>

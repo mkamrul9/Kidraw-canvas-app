@@ -3,7 +3,6 @@
 import { use, useEffect } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { Loader2 } from 'lucide-react';
 import Toolbar from '@/widgets/Toolbar';
 import PropertiesPanel from '@/widgets/PropertiesPanel';
 import ZoomHUD from '@/widgets/ZoomHUD';
@@ -15,14 +14,12 @@ import PresentationHUD from '@/features/canvas/components/PresentationHUD';
 import { useCanvasStore, type LoadState } from '@/features/canvas/store/useCanvasStore';
 import { useBoardPanels } from '@/features/canvas/store/useBoardPanels';
 import { useCommentStore } from '@/features/canvas/store/useCommentStore';
+import { LoadingScreen } from '@/shared/components/LoadingScreen';
+import { Opens } from '@/shared/components/Opens';
 import { Button } from '@/shared/components/ui/button';
 import { TooltipProvider } from '@/shared/components/ui/tooltip';
 
-const Loading = () => (
-    <div className="flex h-dvh items-center justify-center gap-2 text-sm text-muted-foreground">
-        <Loader2 className="size-4 animate-spin" /> Opening board…
-    </div>
-);
+const Loading = () => <LoadingScreen label="Opening board…" />;
 const Board = dynamic(() => import('@/features/canvas/components/Board'), { ssr: false, loading: Loading });
 
 export default function CanvasPage({ params }: { params: Promise<{ id: string }> }) {
@@ -65,10 +62,11 @@ export default function CanvasPage({ params }: { params: Promise<{ id: string }>
     }
 
     return (
+        <Opens id={boardId}>
         <TooltipProvider delayDuration={300}>
             {/* `isolate` keeps the board's own layers below dialogs and menus. */}
             <main className="relative isolate h-dvh w-screen overflow-hidden overscroll-none">
-                {loadState === 'loading' ? <Loading /> : <Board />}
+                {loadState === 'loading' ? <Loading /> : <div className="size-full animate-in fade-in duration-300"><Board /></div>}
                 {!isPresenting && loadState === 'ready' && (
                     <>
                         <NavigationHUD />
@@ -85,6 +83,7 @@ export default function CanvasPage({ params }: { params: Promise<{ id: string }>
                 <ExportCodeModal />
             </main>
         </TooltipProvider>
+        </Opens>
     );
 }
 

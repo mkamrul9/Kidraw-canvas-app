@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import prisma from '@/shared/lib/prisma';
 import { requireNotebook, touchNotebook } from '@/features/notes/services/notebooks';
+import { requireSaveSpace } from '@/features/notes/services/storage';
 import { cleanDocument, cleanStrokes, documentText } from '@/features/notes/lib/validate';
 import { PAPERS, type Paper } from '@/features/notes/types';
 import { HttpError, handle, readJson } from '@/shared/server/http';
@@ -34,6 +35,7 @@ export const PUT = handle('page.save', async (request: Request, { params }: Cont
         throw new HttpError(400, 'Invalid page content');
     }
 
+    await requireSaveSpace(user.id, { id: pageId, revision: base as number, content, strokes });
     const revision = (base as number) + 1;
     const { count } = await prisma.notePage.updateMany({
         where: { id: pageId, notebookId: id, revision: base as number },

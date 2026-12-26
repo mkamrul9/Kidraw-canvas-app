@@ -5,6 +5,15 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* One feel for all motion: quick to start, soft to land. */
+@theme {
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-grow: grow 600ms var(--ease-out);
+  --animate-rise: rise 700ms var(--ease-out) backwards;
+  @keyframes grow { from { transform: scaleX(0); } }
+  @keyframes rise { from { opacity: 0; transform: translateY(16px); } }
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -138,6 +147,47 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+  }
+}
+
+/* ── Moving between pages ─────────────────────────────── */
+::view-transition-old(.page) { animation: 120ms ease-in both vt-out; }
+::view-transition-new(.page) { animation: 260ms var(--ease-out) 60ms both vt-in; }
+/* The header stays where it is while the page below it changes. */
+::view-transition-group(app-header) { z-index: 10; animation-duration: 0s; }
+::view-transition-old(app-header):not(:only-child) { display: none; }
+::view-transition-new(app-header):not(:only-child) { animation: none; }
+/* A card grows into the notebook or board it opens, and shrinks back. */
+::view-transition-group(.open) { z-index: 5; animation-duration: 380ms; animation-timing-function: var(--ease-out); overflow: clip; border-radius: 12px; }
+::view-transition-old(.open), ::view-transition-new(.open) { width: 100%; height: 100%; object-fit: cover; object-position: top; animation-duration: 260ms; }
+/* Cards on the home page, and the line under the chosen tab. */
+::view-transition-old(.card) { animation: 120ms ease-in both vt-shrink; }
+::view-transition-new(.card) { animation: 260ms var(--ease-out) 40ms both vt-grow; }
+::view-transition-group(.glide) { animation-duration: 260ms; animation-timing-function: var(--ease-out); }
+@keyframes vt-out { to { opacity: 0; } }
+@keyframes vt-in { from { opacity: 0; translate: 0 10px; } }
+@keyframes vt-shrink { to { opacity: 0; scale: 0.96; } }
+@keyframes vt-grow { from { opacity: 0; scale: 0.96; } }
+
+/* ── The Kidraw mark draws itself while something loads ── */
+.mark-pen { transform-box: fill-box; transform-origin: 0% 100%; transition: transform 250ms var(--ease-out); }
+.group\/logo:hover .mark-pen { transform: rotate(-8deg); }
+[data-drawing] .mark-stem, [data-drawing] .mark-leg { stroke-dasharray: 1 2; animation: 1.6s ease-in-out infinite; }
+[data-drawing] .mark-stem { animation-name: mark-stem; }
+[data-drawing] .mark-leg { animation-name: mark-leg; }
+[data-drawing] .mark-pen { animation: mark-pen 1.6s ease-in-out infinite; }
+@keyframes mark-stem { 0% { stroke-dashoffset: 1.2; } 30%, 85% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes mark-leg { 0%, 30% { stroke-dashoffset: 1.2; } 65%, 85% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes mark-pen { 0%, 30%, 65%, 100% { transform: none; } 45% { transform: translate(3px, 1px) rotate(6deg); } }
+
+/* Sections of the landing page rise as they scroll into view. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .rise-on-scroll { animation: rise linear backwards; animation-timeline: view(); animation-range: entry 0% entry 60%; }
   }
 }
 

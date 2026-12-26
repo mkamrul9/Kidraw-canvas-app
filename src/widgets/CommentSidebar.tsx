@@ -6,11 +6,13 @@ import { useSession } from 'next-auth/react';
 import { useCommentStore, CanvasComment } from '@/features/canvas/store/useCommentStore';
 import { useCanvasStore } from '@/features/canvas/store/useCanvasStore';
 import { Button } from '@/shared/components/ui/button';
+import { Reveal } from '@/shared/components/Reveal';
+import { animateView } from '@/features/canvas/lib/animate-view';
 import { MessageCircle, X, Check, CheckCheck, Send, MapPin } from 'lucide-react';
 
 export default function CommentSidebar() {
     const { comments, isSidebarOpen, setSidebarOpen, activeThreadId, setActiveThreadId, addReply, toggleResolved } = useCommentStore();
-    const { setCamera, zoom, setActiveTool, activeTool } = useCanvasStore();
+    const { zoom, setActiveTool, activeTool } = useCanvasStore();
     const { status } = useSession();
 
     const [activeTab, setActiveTab] = useState<'Open' | 'Resolved'>('Open');
@@ -35,10 +37,7 @@ export default function CommentSidebar() {
     const panToComment = (comment: CanvasComment) => {
         const screenCenterX = window.innerWidth / 2;
         const screenCenterY = window.innerHeight / 2;
-        setCamera({
-            x: screenCenterX - comment.x * zoom,
-            y: screenCenterY - comment.y * zoom,
-        });
+        animateView({ camera: { x: screenCenterX - comment.x * zoom, y: screenCenterY - comment.y * zoom } });
         setActiveThreadId(comment.id);
     };
 
@@ -49,12 +48,12 @@ export default function CommentSidebar() {
         setReplyTexts((prev) => ({ ...prev, [commentId]: '' }));
     };
 
-    if (!isSidebarOpen) return null;
-
     return (
         <>
             {/* SIDEBAR PANEL */}
-            <div
+            <Reveal
+                open={isSidebarOpen}
+                from="right"
                 className="absolute inset-x-2 top-16 bottom-32 z-[95] flex flex-col overflow-hidden rounded-xl border bg-popover shadow-lg sm:inset-x-auto sm:right-3 sm:bottom-16 sm:w-80"
             >
                 {/* Header */}
@@ -221,7 +220,7 @@ export default function CommentSidebar() {
                         ))
                     )}
                 </div>
-            </div>
+            </Reveal>
         </>
     );
 }

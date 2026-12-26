@@ -15,9 +15,9 @@ export default function AppHeader() {
     const { resolvedTheme, setTheme } = useTheme();
     const user = session?.user;
     return (
-        <header className="sticky top-0 z-40 border-b bg-background/90 backdrop-blur">
+        <header style={{ viewTransitionName: 'app-header' }} className="sticky top-0 z-40 border-b bg-background/90 backdrop-blur">
             <div className="mx-auto flex h-14 max-w-6xl items-center gap-2 px-4 sm:px-6">
-                <Link href="/" aria-label="Kidraw home"><KidrawLogo textClassName="text-lg font-bold tracking-tight" /></Link>
+                <Link href="/" aria-label="Kidraw home"><KidrawLogo /></Link>
                 <div className="ml-auto flex items-center gap-2">
                     <Button variant="ghost" size="icon" aria-label="Switch between light and dark" onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}>
                         <Sun className="size-4 dark:hidden" /><Moon className="hidden size-4 dark:block" />

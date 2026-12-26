@@ -16,7 +16,7 @@ export function SaveIndicator({ status }: { status: SaveStatus }) {
     const { icon: Icon, label, title, tone } = STATES[status];
     return (
         <span role="status" title={title} className={`flex items-center gap-1 text-xs whitespace-nowrap ${tone}`}>
-            <Icon className={`size-3.5 ${Icon === Loader2 ? 'animate-spin' : ''}`} />
+            <Icon key={label} className={`size-3.5 ${Icon === Check ? 'animate-in zoom-in-50 fade-in duration-200' : ''} ${Icon === Loader2 ? 'animate-spin' : ''}`} />
             <span className={status === 'saved' ? 'hidden lg:inline' : ''}>{label}</span>
         </span>
     );

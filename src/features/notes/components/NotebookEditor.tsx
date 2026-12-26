@@ -8,9 +8,11 @@ import { toast } from 'sonner';
 import { Button } from '@/shared/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/shared/components/ui/dropdown-menu';
 import { TooltipProvider } from '@/shared/components/ui/tooltip';
+import { LoadingScreen } from '@/shared/components/LoadingScreen';
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog';
 import { SaveIndicator } from '@/shared/components/SaveIndicator';
 import { ToolButton } from '@/shared/components/ToolButton';
+import { cn } from '@/shared/lib/utils';
 import { useNotebookStore } from '../store/useNotebookStore';
 import { useNoteTools } from '../store/useNoteTools';
 import { importPages } from '../lib/import-pages';
@@ -146,6 +148,11 @@ export default function NotebookEditor({ id }: { id: string }) {
     };
 
     const index = pages.findIndex((item) => item.id === activePageId);
+    // Pages slide in from the side they come from.
+    const [shown, setShown] = useState({ index, pageId: activePageId, turn: 0 });
+    if (shown.pageId !== activePageId) setShown({ index, pageId: activePageId, turn: shown.pageId === null || index === shown.index ? 0 : index - shown.index });
+    else if (shown.index !== index) setShown({ ...shown, index });
+    const { turn } = shown;
     const go = useCallback((step: number) => {
         const next = pages[index + step];
         if (next) select(next.id);
@@ -205,13 +212,13 @@ export default function NotebookEditor({ id }: { id: string }) {
         );
     }
     if (!isReady || !notebook || !activePageId) {
-        return <main className="flex h-dvh items-center justify-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Opening notebook…</main>;
+        return <main><LoadingScreen label="Opening notebook…" /></main>;
     }
 
     const summary = pages[index];
     return (
         <TooltipProvider delayDuration={300}>
-            <main className="flex h-dvh flex-col overflow-hidden bg-muted/60 overscroll-none dark:bg-background">
+            <main className="flex h-dvh animate-in fade-in duration-300 flex-col overflow-hidden bg-muted/60 overscroll-none dark:bg-background">
                 <header className="z-30 flex h-13 shrink-0 items-center gap-1 border-b bg-background px-2">
                     <ToolButton size="sm" tooltipSide="bottom" icon={<PanelLeft className="size-4" />} label={sidebarOpen ? 'Hide pages' : 'Show pages'} onClick={() => set({ sidebarOpen: !sidebarOpen })} />
                     <Button asChild variant="ghost" size="icon" className="size-8 text-muted-foreground"><Link href="/" aria-label="Back to home"><ArrowLeft className="size-4" /></Link></Button>
@@ -257,11 +264,11 @@ export default function NotebookEditor({ id }: { id: string }) {
                 </header>
 
                 <div className="relative flex min-h-0 flex-1">
-                    {sidebarOpen && <PageSidebar onPick={() => isNarrow() && set({ sidebarOpen: false })} onDelete={setDeleting} />}
+                    <PageSidebar open={sidebarOpen} onPick={() => isNarrow() && set({ sidebarOpen: false })} onDelete={setDeleting} />
                     <div className="relative min-w-0 flex-1">
                         <div ref={scroller} className="h-full overflow-auto overscroll-contain">
                             {page ? (
-                                <div className="mx-auto mt-4 mb-36" style={{ width: PAGE_WIDTH * zoom, height: sheetHeight * zoom }}>
+                                <div key={activePageId} className={cn('mx-auto mt-4 mb-36 animate-in fade-in duration-200 ease-out', turn < 0 ? 'slide-in-from-left-3' : turn > 0 && 'slide-in-from-right-3')} style={{ width: PAGE_WIDTH * zoom, height: sheetHeight * zoom }}>
                                     <div ref={sheet} className="origin-top-left" style={{ width: PAGE_WIDTH, transform: `scale(${zoom})` }}>
                                         <PageEditor
                                             key={activePageId}

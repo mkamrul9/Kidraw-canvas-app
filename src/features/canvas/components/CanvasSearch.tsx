@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useCanvasStore } from '../store/useCanvasStore';
+import { animateView } from '../lib/animate-view';
 import { Search, X, ChevronUp, ChevronDown } from 'lucide-react';
 
 const CanvasSearch = () => {
-    const { isSearchOpen, setIsSearchOpen, layers, setCamera, zoom } = useCanvasStore();
+    const { isSearchOpen, setIsSearchOpen, layers, zoom } = useCanvasStore();
     const [query, setQuery] = useState('');
     const [matches, setMatches] = useState<{ id: string; x: number; y: number }[]>([]);
     const [currentIndex, setCurrentIndex] = useState(0);
@@ -40,7 +41,7 @@ const CanvasSearch = () => {
         // Center camera on match
         const centerX = -match.x * zoom + window.innerWidth / 2;
         const centerY = -match.y * zoom + window.innerHeight / 2;
-        setCamera({ x: centerX, y: centerY });
+        animateView({ camera: { x: centerX, y: centerY } });
     };
 
     useEffect(() => {
@@ -53,7 +54,7 @@ const CanvasSearch = () => {
     if (!isSearchOpen) return null;
 
     return (
-        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-[200] bg-popover border border-border rounded-xl shadow-lg flex items-center p-2 w-[320px] transition-all">
+        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-[200] bg-popover border border-border rounded-xl shadow-lg flex items-center p-2 w-[320px] animate-in fade-in slide-in-from-top-3 duration-200 ease-out">
             <Search className="w-4 h-4 text-primary ml-2 mr-2 shrink-0" />
             <input
                 ref={inputRef}

@@ -3,12 +3,13 @@ import { Prisma } from '@prisma/client';
 import prisma from '@/shared/lib/prisma';
 import { requireNotebook, touchNotebook } from '@/features/notes/services/notebooks';
 import { PAPERS, type Paper } from '@/features/notes/types';
+import { MAX_PAGES } from '@/features/notes/limits';
+import { requirePageSpace } from '@/features/notes/services/storage';
 import { isPageImage } from '@/features/notes/lib/page-image';
 import { HttpError, handle, readJson } from '@/shared/server/http';
 import { rateLimit } from '@/shared/server/rate-limit';
 
 type Context = { params: Promise<{ id: string }> };
-const MAX_PAGES = 500;
 
 // Adds a page after `afterId` (or at the end), optionally copying a page or using an imported PDF page.
 export const POST = handle('page.create', async (request: Request, { params }: Context) => {
@@ -24,6 +25,7 @@ export const POST = handle('page.create', async (request: Request, { params }: C
         await tx.$queryRaw`SELECT "id" FROM "Notebook" WHERE "id" = ${notebookId} FOR UPDATE`;
         const pages = await tx.notePage.findMany({ where: { notebookId }, orderBy: [{ position: 'asc' }, { createdAt: 'asc' }], select: { id: true, position: true, paper: true } });
         if (pages.length >= MAX_PAGES) throw new HttpError(400, `A notebook can have up to ${MAX_PAGES} pages`);
+        await requirePageSpace(user.id, typeof body.background === 'string' ? body.background.length : 0, pages.find((item) => item.id === body.copyOf)?.id ?? null, tx);
         const after = pages.find((item) => item.id === body.afterId) ?? pages.at(-1);
         const position = after ? after.position + 1 : 0;
         await tx.notePage.updateMany({ where: { notebookId, position: { gte: position } }, data: { position: { increment: 1 } } });
