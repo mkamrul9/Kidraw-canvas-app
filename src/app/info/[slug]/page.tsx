@@ -1,7 +1,7 @@
 /* eslint-disable react/no-unescaped-entities */
 import { ArrowLeft, FileText, Lock, Cookie, ShieldCheck } from "lucide-react";
 import { notFound } from "next/navigation";
-import GlobalNavbar from "@/shared/components/GlobalNavbar";
+import AppHeader from "@/shared/components/AppHeader";
 
 function getPolicyContent(slug: string) {
     switch (slug) {
@@ -178,7 +178,7 @@ export default async function InfoPage({ params }: { params: Promise<{ slug: str
                 <div className="absolute inset-0 bg-[linear-gradient(to_right,rgba(124,58,237,0.05)_1px,transparent_1px),linear-gradient(to_bottom,rgba(124,58,237,0.05)_1px,transparent_1px)] dark:bg-[linear-gradient(to_right,rgba(255,255,255,0.05)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,255,255,0.05)_1px,transparent_1px)] [background-size:40px_40px] [mask-image:radial-gradient(ellipse_80%_80%_at_50%_0%,#000_20%,transparent_100%)]"></div>
             </div>
 
-            <GlobalNavbar />
+            <AppHeader />
 
             <main className="flex-1 max-w-4xl w-full mx-auto p-8 py-20 relative z-10">
                 <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-secondary/50 border border-border text-xs font-bold text-foreground mb-6 shadow-sm">
@@ -188,9 +188,6 @@ export default async function InfoPage({ params }: { params: Promise<{ slug: str
 
                 <div className="prose prose-invert prose-zinc max-w-none prose-headings:text-foreground prose-p:text-muted-foreground prose-a:text-violet-400 hover:prose-a:text-violet-300 prose-li:text-muted-foreground">
                     {policy.content}
-                    
-                    <div className="h-[1px] bg-secondary/50 my-12 w-full"></div>
-                    <p className="text-muted-foreground font-medium text-sm">Last updated: {new Date().toLocaleDateString()}</p>
                 </div>
             </main>
         </div>

@@ -4,7 +4,12 @@ import { v4 as uuidv4 } from 'uuid';
 import { Layer, Color, Tool, ShapeType } from '@/features/canvas/types';
 import { GuideLine } from '@/features/canvas/utils/snapping';
 import { STUDY_BOARD_ID } from '@/features/canvas/lib/study-board';
-import { StudyJournal, type StudyStatus } from '@/features/canvas/lib/study-journal';
+import { BoardSync } from '@/features/canvas/lib/board-sync';
+import { applyChanges, diffLayers, type LayerChanges } from '@/features/canvas/lib/board-merge';
+import { getClientId } from '@/features/canvas/lib/client-id';
+import { usePresenceStore } from '@/features/canvas/store/usePresenceStore';
+import type { SaveStatus } from '@/shared/lib/save-queue';
+import { StudyJournal, type StudyStatus, type ConflictReview } from '@/features/canvas/lib/study-journal';
 
 const studyEnabled = process.env.NEXT_PUBLIC_STUDY_AUTOSAVE_ENABLED === 'true';
 let studyJournal: StudyJournal | null = null;
@@ -14,34 +19,25 @@ let studyOpening: Promise<{ layers: Layer[]; backgroundColor: string }> | null =
 let updateTimeout: NodeJS.Timeout | null = null;
 let pendingUpdates: Record<string, Partial<Layer>> = {};
 
-const getOrCreateGuestId = () => {
-    if (typeof window === 'undefined') return 'guest-ssr';
-    let id = sessionStorage.getItem('kidraw_guest_id');
-    if (!id) {
-        id = `guest-${Math.random().toString(36).substring(2, 11)}`;
-        sessionStorage.setItem('kidraw_guest_id', id);
-    }
-    return id;
+type BoardUpdate =
+    | { type: 'draw-add'; layer: Layer }
+    | { type: 'draw-remove'; id: string }
+    | { type: 'draw-update-batch'; updates: { id: string; attributes: Partial<Layer> }[] }
+    | ({ type: 'draw-sync' } & LayerChanges);
+
+/** Shows a change to other people on the board right away. Autosave is what makes it permanent. */
+const broadcastUpdate = (boardId: string | null, payload: BoardUpdate) => {
+    if (!boardId || Object.keys(usePresenceStore.getState().others).length === 0) return;
+    fetch(`/api/board/${boardId}/presence?clientId=${getClientId()}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+    }).catch(() => {
+        // Others still get the change when it is saved.
+    });
 };
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const broadcastUpdate = async (boardId: string | null, payload: any) => {
-    if (!boardId) return;
-    try {
-        const guestId = getOrCreateGuestId();
-        console.log('[DEBUG] broadcasting drawing update:', payload.type, payload);
-        const res = await fetch(`/api/board/${boardId}/presence?guestId=${guestId}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
-        });
-        if (!res.ok) {
-            console.error('[DEBUG] broadcast POST returned error status:', res.status);
-        }
-    } catch (err) {
-        console.error('Failed to broadcast canvas update:', err);
-    }
-};
+const MAX_HISTORY = 100;
 
 const throttledBroadcastUpdate = (boardId: string | null, id: string, attributes: Partial<Layer>) => {
     if (!boardId) return;
@@ -50,7 +46,7 @@ const throttledBroadcastUpdate = (boardId: string | null, id: string, attributes
     if (updateTimeout) return;
 
     updateTimeout = setTimeout(() => {
-        const payload = {
+        const payload: BoardUpdate = {
             type: 'draw-update-batch',
             updates: Object.entries(pendingUpdates).map(([key, val]) => ({ id: key, attributes: val }))
         };
@@ -60,7 +56,9 @@ const throttledBroadcastUpdate = (boardId: string | null, id: string, attributes
     }, 85); // Send updates every ~85ms
 };
 
-let autoSaveTimeout: NodeJS.Timeout | null = null;
+let boardSync: BoardSync | null = null;
+
+export type LoadState = 'loading' | 'ready' | 'missing' | 'forbidden' | 'signed-out' | 'error';
 
 interface CanvasState {
     activeTool: Tool;
@@ -68,7 +66,8 @@ interface CanvasState {
     backgroundColor: string;
     layers: Layer[];
     isDrawing: boolean;
-    isSaving: boolean;
+    saveStatus: SaveStatus;
+    loadState: LoadState;
     studyStatus: StudyStatus | null;
     boardId: string | null;
     boardTitle: string;
@@ -161,7 +160,20 @@ interface CanvasState {
     alignSelectedLayers: (alignmentType: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom' | 'distribute-h' | 'distribute-v') => void;
 
     boardGeneration: number;
-    clearAutoSave: () => void;
+    /** Leave the board: finish saving in the background and forget it. */
+    leaveBoard: () => void;
+    /** Merge in anything others saved since we last looked. */
+    refreshFromCloud: (revision?: number) => void;
+    /** Save at once, e.g. when the page is being hidden. */
+    suspendBoard: () => void;
+    hasUnsavedChanges: () => boolean;
+    /** Apply changes made by someone else, without making them part of this person's undo. */
+    applyRemote: (changes: LayerChanges) => void;
+    applyRemotePatches: (patches: { id: string; attributes: Partial<Layer> }[]) => void;
+    deleteLayers: (ids: string[]) => void;
+    duplicateLayers: (ids: string[]) => void;
+    /** Swap the whole board, as one undoable step. */
+    replaceLayers: (layers: Layer[]) => void;
 
     // Canvas Management Actions
     saveHistory: () => void;
@@ -169,7 +181,7 @@ interface CanvasState {
     redo: () => void;
     jumpToHistoryStep: (step: number) => void;
     clear: () => void;
-    saveToCloud: (boardId: string, snapshot?: { layers: Layer[]; backgroundColor: string }) => Promise<void>;
+    saveToCloud: (boardId: string) => Promise<void>;
     loadFromCloud: (boardId: string) => Promise<void>;
     
     getThumbnailFn?: () => string | null;
@@ -177,13 +189,14 @@ interface CanvasState {
 }
 
 export const useCanvasStore = create<CanvasState>((set, get) => ({
-    activeTool: 'pen',
+    activeTool: 'select',
     activeColor: '#000000',
     backgroundColor: '#f8fafc',
     layers: [],
     boardGeneration: 0,
     isDrawing: false,
-    isSaving: false,
+    saveStatus: 'saved',
+    loadState: 'loading',
     studyStatus: null,
     boardId: null,
     boardTitle: 'Untitled Board',
@@ -255,24 +268,102 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
             studyJournal?.close();
             studyJournal = null;
             studyOpening = null;
-            if (autoSaveTimeout) {
-                clearTimeout(autoSaveTimeout);
-                autoSaveTimeout = null;
-            }
+            boardSync?.close();
+            boardSync = null;
             set({
                 boardId: id,
                 boardGeneration: boardGeneration + 1,
+                // Never show or save one board's content under another board's id.
+                layers: [],
+                history: [[]],
+                historyStep: 0,
+                boardTitle: '',
+                saveStatus: 'saved',
+                loadState: 'loading',
+                camera: { x: 0, y: 0 },
+                zoom: 1,
+                activeTool: 'select',
+                isLocked: false,
+                isPresenting: false,
+                followedUserId: null,
                 selectedLayerIds: [],
                 selectedLayerId: null,
                 studyStatus: null,
             });
         }
     },
-    clearAutoSave: () => {
-        if (autoSaveTimeout) {
-            clearTimeout(autoSaveTimeout);
-            autoSaveTimeout = null;
-        }
+    leaveBoard: () => {
+        studyJournal?.close();
+        studyJournal = null;
+        studyOpening = null;
+        boardSync?.close();
+        boardSync = null;
+        set((state) => ({
+            boardId: null, boardGeneration: state.boardGeneration + 1, layers: [], history: [[]], historyStep: 0,
+            selectedLayerIds: [], selectedLayerId: null, studyStatus: null, isPresenting: false, followedUserId: null,
+        }));
+    },
+    refreshFromCloud: (revision) => {
+        if (revision === undefined) void boardSync?.pull();
+        else boardSync?.noticeRevision(revision);
+    },
+    suspendBoard: () => boardSync?.suspend(),
+    hasUnsavedChanges: () => boardSync?.dirty ?? false,
+
+    applyRemote: (changes) => set((state) => ({
+        layers: applyChanges(state.layers, changes),
+        history: state.history.map((step) => applyChanges(step, changes)),
+    })),
+    applyRemotePatches: (patches) => {
+        const byId = new Map(patches.map((patch) => [patch.id, patch.attributes]));
+        const patch = (layers: Layer[]) =>
+            layers.map((layer) => (byId.has(layer.id) ? { ...layer, ...byId.get(layer.id) } : layer));
+        set((state) => ({ layers: patch(state.layers), history: state.history.map(patch) }));
+    },
+
+    deleteLayers: (ids) => {
+        const { layers, boardId, isReadOnly } = get();
+        if (isReadOnly) return;
+        const doomed = new Set(layers.filter((layer) => ids.includes(layer.id) && !layer.isLocked).map((layer) => layer.id));
+        // Deleting a group deletes what is in it.
+        layers.forEach((layer) => {
+            if (layer.parentId && doomed.has(layer.parentId)) doomed.add(layer.id);
+        });
+        if (!doomed.size) return;
+        set({
+            layers: layers.filter((layer) => !doomed.has(layer.id)),
+            selectedLayerIds: [],
+            selectedLayerId: null,
+        });
+        broadcastUpdate(boardId, { type: 'draw-sync', upserts: [], removes: [...doomed] });
+        get().saveHistory();
+    },
+    replaceLayers: (next) => {
+        if (get().isReadOnly) return;
+        const changes = diffLayers(get().layers, next);
+        set({ layers: next, selectedLayerIds: [], selectedLayerId: null });
+        broadcastUpdate(get().boardId, { type: 'draw-sync', ...changes });
+        get().saveHistory();
+    },
+    duplicateLayers: (ids) => {
+        const { layers, isReadOnly } = get();
+        if (isReadOnly) return;
+        const source = layers.filter((layer) => ids.includes(layer.id) || (layer.parentId && ids.includes(layer.parentId)));
+        if (!source.length) return;
+        const newIds = new Map(source.map((layer) => [layer.id, uuidv4()]));
+        const top = layers.reduce((max, layer) => Math.max(max, layer.zIndex || 0), 0);
+        const copies = structuredClone(source).map((layer, index) => ({
+            ...layer,
+            id: newIds.get(layer.id)!,
+            parentId: layer.parentId ? newIds.get(layer.parentId) ?? layer.parentId : undefined,
+            isLocked: false,
+            zIndex: top + 1 + index,
+            x: layer.x + 20,
+            y: layer.y + 20,
+        }));
+        get().addLayers(copies);
+        get().setSelectedLayerIds(ids.map((id) => newIds.get(id)).filter((id): id is string => Boolean(id)));
+        get().saveHistory();
     },
     setSelectedLayerId: (id) => set({ selectedLayerIds: id ? [id] : [], selectedLayerId: id }),
     setSelectedLayerIds: (ids) => set({ selectedLayerIds: ids, selectedLayerId: ids.length > 0 ? ids[0] : null }),
@@ -317,7 +408,7 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
     },
     setCamera: (pos) => set({ camera: pos }),
     setZoom: (zoom) => set({ zoom }),
-    toggleLock: () => set((state) => ({ isLocked: !state.isLocked, selectedLayerId: null })),
+    toggleLock: () => set((state) => ({ isLocked: !state.isLocked, selectedLayerId: null, selectedLayerIds: [] })),
     setActiveShape: (shape) => set({ activeShape: shape, activeTool: 'shape' }),
     setPenSize: (size) => set({ penSize: size }),
     setOpacity: (opacity) => {
@@ -362,7 +453,10 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
         }
     },
 
-    addLayers: (newLayers) => set((state) => ({ layers: [...state.layers, ...newLayers] })),
+    addLayers: (newLayers) => {
+        set((state) => ({ layers: [...state.layers, ...newLayers] }));
+        broadcastUpdate(get().boardId, { type: 'draw-sync', upserts: newLayers, removes: [] });
+    },
 
     updateLayer: (id, newAttributes, isRemote = false) => {
         set((state) => ({
@@ -514,76 +608,41 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
 
     // Called only on MouseUp
     saveHistory: () => {
-        const { layers, history, historyStep, boardId, boardGeneration, saveToCloud, backgroundColor } = get();
-        // Remove any "future" history if we undo it and then drew something new
-        const newHistory = history.slice(0, historyStep + 1);
-        newHistory.push([...layers]);
-
-        set({
-            history: newHistory,
-            historyStep: newHistory.length - 1,
-        });
-
-        // Auto-save debounced with generation scoping and immutable snapshot (prevents F05)
-        if (boardId) {
-            if (studyEnabled && boardId === STUDY_BOARD_ID) {
-                if (studyJournal) studyJournal.save({ layers, backgroundColor });
-                else set({ studyStatus: 'error' });
-                return;
-            }
-            if (autoSaveTimeout) clearTimeout(autoSaveTimeout);
-            const currentGen = boardGeneration;
-            const targetBoardId = boardId;
-            const capturedLayers = [...layers];
-            const capturedBg = backgroundColor;
-
-            autoSaveTimeout = setTimeout(() => {
-                const current = get();
-                if (current.boardId === targetBoardId && current.boardGeneration === currentGen) {
-                    saveToCloud(targetBoardId, {
-                        layers: capturedLayers,
-                        backgroundColor: capturedBg,
-                    });
-                }
-            }, 3000);
+        const { layers, history, historyStep, boardId, backgroundColor, isReadOnly } = get();
+        if (layers !== history[historyStep]) {
+            // Remove any "future" history if we undo it and then drew something new
+            const newHistory = [...history.slice(0, historyStep + 1), layers].slice(-MAX_HISTORY);
+            set({ history: newHistory, historyStep: newHistory.length - 1 });
         }
+        if (!boardId) return;
+        if (studyEnabled && boardId === STUDY_BOARD_ID) {
+            if (studyJournal) studyJournal.save({ layers, backgroundColor });
+            else set({ studyStatus: 'error' });
+            return;
+        }
+        if (!isReadOnly) boardSync?.touch();
     },
 
-    undo: () => {
-        const { historyStep, history } = get();
-        if (historyStep > 0) {
-            set({
-                historyStep: historyStep - 1,
-                layers: history[historyStep - 1],
-            });
-            if (studyEnabled && get().boardId === STUDY_BOARD_ID) studyJournal?.save({ layers: get().layers, backgroundColor: get().backgroundColor });
-        }
-    },
+    undo: () => get().jumpToHistoryStep(get().historyStep - 1),
 
-    redo: () => {
-        const { historyStep, history } = get();
-        if (historyStep < history.length - 1) {
-            set({
-                historyStep: historyStep + 1,
-                layers: history[historyStep + 1],
-            });
-            if (studyEnabled && get().boardId === STUDY_BOARD_ID) studyJournal?.save({ layers: get().layers, backgroundColor: get().backgroundColor });
-        }
-    },
+    redo: () => get().jumpToHistoryStep(get().historyStep + 1),
 
     jumpToHistoryStep: (step: number) => {
-        const { history } = get();
-        if (step >= 0 && step < history.length) {
-            set({
-                historyStep: step,
-                layers: history[step],
-            });
-            if (studyEnabled && get().boardId === STUDY_BOARD_ID) studyJournal?.save({ layers: get().layers, backgroundColor: get().backgroundColor });
+        const { history, layers, boardId, isReadOnly } = get();
+        if (step < 0 || step >= history.length || isReadOnly) return;
+        set({ historyStep: step, layers: history[step], selectedLayerIds: [], selectedLayerId: null });
+        if (studyEnabled && boardId === STUDY_BOARD_ID) {
+            studyJournal?.save({ layers: get().layers, backgroundColor: get().backgroundColor });
+            return;
         }
+        broadcastUpdate(boardId, { type: 'draw-sync', ...diffLayers(layers, history[step]) });
+        boardSync?.touch();
     },
 
     clear: () => {
-        set({ layers: [] });
+        const removes = get().layers.map((layer) => layer.id);
+        set({ layers: [], selectedLayerIds: [], selectedLayerId: null });
+        broadcastUpdate(get().boardId, { type: 'draw-sync', upserts: [], removes });
         get().saveHistory(); // Save the cleared state to history so we can undo a clear
     },
 
@@ -637,6 +696,7 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
             selectedLayerIds: [groupId],
             selectedLayerId: groupId
         }));
+        broadcastUpdate(get().boardId, { type: 'draw-sync', ...diffLayers(layers, get().layers) });
         
         get().saveHistory();
     },
@@ -653,51 +713,21 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
             selectedLayerIds: childrenIds,
             selectedLayerId: childrenIds[0] || null
         }));
+        broadcastUpdate(get().boardId, { type: 'draw-sync', ...diffLayers(layers, get().layers) });
         
         get().saveHistory();
     },
 
-    saveToCloud: async (boardId: string, snapshot?: { layers: Layer[]; backgroundColor: string }) => {
+    saveToCloud: async (boardId: string) => {
         const current = get();
-        if (current.boardId !== boardId) {
-            // Safety guard: Store has switched boards; do not save to old board (F05)
-            return;
-        }
-
+        // Safety guard: Store has switched boards; do not save to old board (F05)
+        if (current.boardId !== boardId) return;
         if (studyEnabled && boardId === STUDY_BOARD_ID) {
-            if (studyJournal) studyJournal.save(snapshot ?? { layers: current.layers, backgroundColor: current.backgroundColor });
+            if (studyJournal) studyJournal.save({ layers: current.layers, backgroundColor: current.backgroundColor });
             else set({ studyStatus: 'error' });
             return;
         }
-
-        set({ isSaving: true });
-        try {
-            const layers = snapshot ? snapshot.layers : current.layers;
-            const backgroundColor = snapshot ? snapshot.backgroundColor : current.backgroundColor;
-            const { getThumbnailFn } = get();
-            
-            let thumbnail: string | undefined = undefined;
-            if (getThumbnailFn) {
-                try {
-                    thumbnail = getThumbnailFn() || undefined;
-                } catch (e) {
-                    console.error('Failed to generate thumbnail', e);
-                }
-            }
-
-            const res = await fetch(`/api/board/${boardId}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ layers, backgroundColor, thumbnail }),
-            });
-
-            if (!res.ok) throw new Error('Server rejected save');
-        } catch (error) {
-            console.error('Failed to save:', error);
-            toast.error('Failed to auto-save to cloud.');
-        } finally {
-            set({ isSaving: false });
-        }
+        await boardSync?.flush();
     },
 
     loadFromCloud: async (boardId: string) => {
@@ -716,59 +746,94 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
                 if (get().boardId !== boardId || get().boardGeneration !== requestGen) { journal.close(); return; }
                 set({ layers: snapshot.layers, backgroundColor: snapshot.backgroundColor,
                     history: [snapshot.layers], historyStep: 0, boardTitle: 'TSE Autosave Study - Synthetic Board',
-                    isReadOnly: false, permissionRole: 'owner' });
+                    isReadOnly: false, permissionRole: 'owner', loadState: 'ready' });
             } catch (error) {
                 if (get().boardId !== boardId || get().boardGeneration !== requestGen) return;
                 studyJournal?.close();
                 studyJournal = null;
                 studyOpening = null;
-                set({ studyStatus: 'error', isReadOnly: true });
+                set({ studyStatus: 'error', isReadOnly: true, loadState: 'ready' });
                 console.error('Could not open study journal', error);
                 toast.error('Could not open the study board journal.');
             }
             return;
         }
+        const isCurrent = () => get().boardId === boardId && get().boardGeneration === requestGen;
+        set({ loadState: 'loading' });
         try {
-            const res = await fetch(`/api/board/${boardId}`);
-            if (res.status === 403) {
-                toast.error("You don't have permission to view this board.");
-                window.location.href = '/';
-                return;
-            }
-            if (res.status === 404) {
-                toast.error("Board not found.");
-                set({ isReadOnly: true });
-                return;
-            }
+            const res = await fetch(`/api/board/${boardId}`, { cache: 'no-store' });
+            if (!isCurrent()) return;
             if (!res.ok) {
-                toast.error("Failed to load board.");
-                set({ isReadOnly: true });
+                const states: Record<number, LoadState> = { 401: 'signed-out', 403: 'forbidden', 404: 'missing' };
+                set({ isReadOnly: true, loadState: states[res.status] ?? 'error' });
                 return;
             }
             const data = await res.json();
+            const sync = new BoardSync(boardId, {
+                read: () => {
+                    const { layers, backgroundColor, bgPattern } = get();
+                    return { layers, backgroundColor, bgPattern };
+                },
+                write: (content, changes) => {
+                    get().applyRemote(changes);
+                    set({ backgroundColor: content.backgroundColor, bgPattern: content.bgPattern as CanvasState['bgPattern'] });
+                },
+                onStatus: (status) => set({ saveStatus: status }),
+                onBlocked: (message) => toast.error(message, { id: 'save-blocked' }),
+                thumbnail: () => {
+                    try {
+                        return get().getThumbnailFn?.() ?? null;
+                    } catch {
+                        return null; // An image from another site can make the canvas unreadable.
+                    }
+                },
+                clientId: getClientId(),
+            });
+            const remote = { layers: data.layers || [], backgroundColor: data.backgroundColor || '#ffffff', bgPattern: data.bgPattern || 'dotted' };
+            const { content, recovered } = await sync.start(remote, data.revision, data.viewerId, !data.isReadOnly);
             // Discard response if board navigation changed while fetching (F09)
-            if (get().boardId !== boardId || get().boardGeneration !== requestGen) {
-                return;
-            }
-            if (data) {
-                set({
-                    layers: data.layers || [],
-                    backgroundColor: data.backgroundColor || '#ffffff',
-                    boardTitle: data.title || 'Untitled Board',
-                    history: [data.layers || []],
-                    historyStep: 0,
-                    isReadOnly: data.isReadOnly || false,
-                    permissionRole: data.isReadOnly ? 'viewer' : 'editor',
-                    authorId: data.authorId || null,
-                    isPublic: data.isPublic || false,
-                    publicRole: data.publicRole || 'viewer',
-                });
+            if (!isCurrent()) return;
+            boardSync?.close();
+            boardSync = sync;
+            set({
+                layers: content.layers,
+                backgroundColor: content.backgroundColor,
+                bgPattern: content.bgPattern as CanvasState['bgPattern'],
+                boardTitle: data.title || 'Untitled board',
+                history: [content.layers],
+                historyStep: 0,
+                isReadOnly: data.isReadOnly || false,
+                permissionRole: data.role || 'viewer',
+                authorId: data.authorId || null,
+                isPublic: data.isPublic || false,
+                publicRole: data.publicRole || 'viewer',
+                saveStatus: 'saved',
+                loadState: 'ready',
+            });
+            if (recovered) {
+                sync.touch();
+                toast.success('Restored changes that had not been saved yet.');
             }
         } catch (error) {
             console.error('Failed to load:', error);
-            toast.error('Failed to connect to board service.');
+            if (isCurrent()) set({ isReadOnly: true, loadState: 'error' });
         }
     },
 
     setBoardTitle: (title: string) => set({ boardTitle: title }),
 }));
+
+
+export async function reviewStudyConflict(): Promise<ConflictReview> {
+    if (!studyJournal) throw new Error('Study journal unavailable');
+    return studyJournal.reviewConflict();
+}
+
+export async function resolveStudyConflict(review: ConflictReview, choices: Record<string, 'local' | 'cloud'>): Promise<void> {
+    const journal = studyJournal;
+    if (!journal) throw new Error('Study journal unavailable');
+    const snapshot = await journal.resolveConflict(review, choices);
+    if (journal !== studyJournal) throw new Error('Board changed');
+    useCanvasStore.setState({ ...snapshot, history: [snapshot.layers], historyStep: 0,
+        selectedLayerId: null, selectedLayerIds: [] });
+}

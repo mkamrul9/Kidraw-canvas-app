@@ -1,62 +1,49 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { forwardRef, type ComponentProps, type ReactNode } from 'react';
 import { Button } from '@/shared/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/components/ui/tooltip';
+import { cn } from '@/shared/lib/utils';
 
-export interface ToolButtonProps {
+export interface ToolButtonProps extends Omit<ComponentProps<typeof Button>, 'size' | 'variant'> {
     icon: ReactNode;
     label: string;
-    onClick: () => void;
+    shortcut?: string;
     isActive?: boolean;
-    disabled?: boolean;
-    className?: string;
     tooltipSide?: 'top' | 'bottom' | 'left' | 'right';
-    tooltipClassName?: string;
     size?: 'default' | 'sm';
 }
 
-/**
- * Shared tool button used across all canvas toolbars and panels.
- * Wraps a Shadcn Button with a Tooltip for accessibility.
- * Previously duplicated in Toolbar, ActionToolbar, PropertiesPanel, and ZoomHUD.
- */
-export function ToolButton({
-    icon,
-    label,
-    onClick,
-    isActive = false,
-    disabled = false,
-    className = '',
-    tooltipSide = 'bottom',
-    tooltipClassName = '',
-    size = 'default',
-}: ToolButtonProps) {
-    const sizeClass = size === 'sm' ? 'h-8 w-8 rounded-md' : 'w-10 h-10 rounded-lg';
-
+/** Icon button with a tooltip, used by every editor toolbar. Works as a Radix `asChild` trigger. */
+export const ToolButton = forwardRef<HTMLButtonElement, ToolButtonProps>(function ToolButton(
+    { icon, label, shortcut, isActive, tooltipSide = 'top', size = 'default', className, ...props },
+    ref
+) {
     return (
         <Tooltip>
             <TooltipTrigger asChild>
                 <Button
+                    ref={ref}
+                    type="button"
                     variant="ghost"
                     size="icon"
-                    onClick={onClick}
-                    disabled={disabled}
-                    className={`${sizeClass} transition-colors ${
-                        isActive
-                            ? 'bg-violet-600 text-white'
-                            : 'text-slate-400 hover:text-white hover:bg-white/10'
-                    } ${className}`}
+                    aria-label={label}
+                    aria-pressed={isActive}
+                    className={cn(
+                        size === 'sm' ? 'size-8' : 'size-9 sm:size-10',
+                        'text-muted-foreground hover:bg-accent hover:text-foreground',
+                        isActive && 'bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground dark:hover:bg-primary',
+                        className
+                    )}
+                    {...props}
                 >
                     {icon}
                 </Button>
             </TooltipTrigger>
-            <TooltipContent
-                side={tooltipSide}
-                className={`bg-slate-900 border-slate-700 text-white text-xs ${tooltipClassName}`}
-            >
+            <TooltipContent side={tooltipSide} sideOffset={6}>
                 {label}
+                {shortcut && <kbd className="font-sans opacity-60">{shortcut}</kbd>}
             </TooltipContent>
         </Tooltip>
     );
-}
+});

@@ -128,6 +128,17 @@ Open http://localhost:3000 to view the application.
 
 ---
 
+## 🚢 Deploying
+
+1. **Update the database first.** An existing database gets the new columns and tables with
+   `npx prisma db execute --file prisma/sql/2026-12-26-notes-and-revisions.sql --schema prisma/schema.prisma`.
+   It only adds things, so the version already running keeps working. Do not run `prisma db push` on a
+   database that has tables outside `schema.prisma`: it offers to drop them.
+2. **Set `REDIS_URL`** if more than one server instance runs, which includes Vercel. Live cursors and
+   changes, and rate limits, are shared through it. Without it saving is still safe, but people on
+   different instances see each other's changes later. Use a pooled `DATABASE_URL`.
+3. **Point your uptime check** at `/api/health`.
+
 ## 🏗️ Architecture & Engineering Highlights
 
 **Off-Screen Canvas Compilation:** To bypass the limitations of HTML5 canvas omitting CSS backgrounds during export, Kidraw utilizes an off-screen compilation strategy. The engine intercepts the download event, mathematically draws the background grids (`ctx.moveTo`) onto a hidden layer, overlays the Konva data URL, and compiles a merged image blob in milliseconds.

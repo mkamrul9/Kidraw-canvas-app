@@ -18,7 +18,7 @@ export async function updateProfileName(name: string) {
     try {
         await prisma.user.update({
             where: { id: session.user.id },
-            data: { name: name.trim() }
+            data: { name: name.trim().slice(0, 100) }
         });
         revalidatePath('/info/profile');
         return { success: true };
@@ -54,9 +54,12 @@ export async function deleteAccount() {
     }
 
     try {
-        await prisma.user.delete({
-            where: { id: session.user.id }
-        });
+        // Boards are not removed with their owner by the database, so delete them here.
+        // Notebooks, comments and sign-ins go with the user.
+        await prisma.$transaction([
+            prisma.board.deleteMany({ where: { authorId: session.user.id } }),
+            prisma.user.delete({ where: { id: session.user.id } }),
+        ]);
         return { success: true };
     } catch (error) {
         console.error("Failed to delete account:", error);

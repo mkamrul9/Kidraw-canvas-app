@@ -14,16 +14,20 @@ import LayerRenderer from './LayerRenderer';
 import { getBackgroundStyle } from '@/features/canvas/lib/background';
 import { isPointInPolygon, getSnapPoints, getSnapPointCoords, SnapPoint } from '@/features/canvas/lib/geometry';
 import { useCanvasExport } from '@/features/canvas/hooks/useCanvasExport';
-import { LASER_FADE_INTERVAL_MS, COMMENT_WIDTH, COMMENT_HEIGHT, IMAGE_MAX_WIDTH, STICKY_WIDTH, STICKY_HEIGHT, DEFAULT_STICKY_FILL } from '@/features/canvas/constants';
+import { ZOOM_MIN, ZOOM_MAX, LASER_FADE_INTERVAL_MS, COMMENT_WIDTH, COMMENT_HEIGHT, IMAGE_MAX_WIDTH, STICKY_WIDTH, STICKY_HEIGHT, DEFAULT_STICKY_FILL } from '@/features/canvas/constants';
 import { getOrthogonalPath, getCurvedPath, getStraightPath, BoundingBox } from '@/features/canvas/utils/routing';
 import { renderPDFPages } from '@/features/canvas/lib/pdf';
+import { readImageFile } from '@/shared/lib/image';
+import { safeUrl } from '@/shared/lib/safe-url';
+import { fitView, getBounds } from '@/features/canvas/lib/fit-view';
 import { toast } from 'sonner';
 import { useSession } from 'next-auth/react';
 import { Shapes, Loader2, Plus, ExternalLink } from 'lucide-react';
-import MindMapOverlay from './MindMapOverlay';
 import CodeBlockOverlay from './CodeBlockOverlay';
 import { exportToMermaid } from '@/features/canvas/lib/exportMermaid';
-import IframeEmbedOverlay from './IframeEmbedOverlay';
+import IframeEmbedOverlay, { toEmbedUrl } from './IframeEmbedOverlay';
+import { Button } from '@/shared/components/ui/button';
+import { Input } from '@/shared/components/ui/input';
 import CommentOverlay from './CommentOverlay';
 import LiveCursors from './LiveCursors';
 import CanvasContextMenu from './CanvasContextMenu';
@@ -32,6 +36,45 @@ import CanvasSearch from './CanvasSearch';
 import { usePresence } from '../hooks/usePresence';
 import { useKeyboardShortcuts } from '../hooks/useKeyboardShortcuts';
 import type { Layer } from '@/features/canvas/types';
+
+/** Black is right for ink and lines, but a solid black box is a poor starting point. */
+const DEFAULT_SHAPE_FILL = '#ddd6fe';
+const FILLED_SHAPES = new Set<string>(['rectangle', 'ellipse', 'triangle', 'diamond', 'hexagon', 'star']);
+
+/** Small picture of the whole board for the library, whatever part is on screen. */
+function renderThumbnail(stage: Konva.Stage): string | null {
+    const { layers, backgroundColor } = useCanvasStore.getState();
+    const bounds = getBounds(layers);
+    if (!bounds) return null;
+    const WIDTH = 480;
+    const HEIGHT = 300;
+    const zoom = stage.scaleX();
+    const box = {
+        x: bounds.minX * zoom + stage.x() - 20,
+        y: bounds.minY * zoom + stage.y() - 20,
+        width: (bounds.maxX - bounds.minX) * zoom + 40,
+        height: (bounds.maxY - bounds.minY) * zoom + 40,
+    };
+    // Shapes far outside the screen are not drawn, so stay within what is rendered.
+    const left = Math.max(box.x, 0);
+    const top = Math.max(box.y, 0);
+    const width = Math.min(box.x + box.width, stage.width()) - left;
+    const height = Math.min(box.y + box.height, stage.height()) - top;
+    if (width < 1 || height < 1) return null;
+    const transformers = stage.find('Transformer').filter((node) => node.isVisible());
+    transformers.forEach((node) => node.hide());
+    const scale = Math.min(WIDTH / width, HEIGHT / height, 1);
+    const picture = stage.toCanvas({ x: left, y: top, width, height, pixelRatio: scale });
+    transformers.forEach((node) => node.show());
+    const canvas = document.createElement('canvas');
+    canvas.width = WIDTH;
+    canvas.height = HEIGHT;
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = backgroundColor === 'transparent' ? '#ffffff' : backgroundColor;
+    context.fillRect(0, 0, WIDTH, HEIGHT);
+    context.drawImage(picture, (WIDTH - picture.width) / 2, (HEIGHT - picture.height) / 2);
+    return canvas.toDataURL('image/jpeg', 0.75);
+}
 
 export default function Board() {
     const [dimensions, setDimensions] = useState({ width: window.innerWidth, height: window.innerHeight });
@@ -69,32 +112,28 @@ export default function Board() {
     const lastTouchCenter = useRef<{x: number, y: number} | null>(null);
 
     const processUploadedFile = useCallback(async (file: File, x: number, y: number) => {
+        if (useCanvasStore.getState().isReadOnly) return;
         if (file.type.startsWith('image/')) {
-            const reader = new FileReader();
-            reader.onload = (ev) => {
-                const src = ev.target?.result as string;
-                if (!src) return;
-                const img = new window.Image();
-                img.src = src;
-                img.onload = () => {
-                    const scale = Math.min(1, IMAGE_MAX_WIDTH / img.width);
-                    const width = img.width * scale;
-                    const height = img.height * scale;
-                    addLayer({
-                        id: uuidv4(),
-                        type: 'image',
-                        x: x - width / 2,
-                        y: y - height / 2,
-                        width,
-                        height,
-                        fill: 'transparent',
-                        src,
-                        opacity: activeOpacity,
-                    });
-                    saveHistory();
-                };
-            };
-            reader.readAsDataURL(file);
+            try {
+                const { src, width: naturalWidth, height: naturalHeight } = await readImageFile(file);
+                const scale = Math.min(1, IMAGE_MAX_WIDTH / naturalWidth);
+                const width = naturalWidth * scale;
+                const height = naturalHeight * scale;
+                addLayer({
+                    id: uuidv4(),
+                    type: 'image',
+                    x: x - width / 2,
+                    y: y - height / 2,
+                    width,
+                    height,
+                    fill: 'transparent',
+                    src,
+                    opacity: activeOpacity,
+                });
+                saveHistory();
+            } catch (error) {
+                toast.error(error instanceof Error ? error.message : 'This image could not be added.');
+            }
         } else if (file.type === 'application/pdf') {
             try {
                 setUploadProgress(0);
@@ -119,12 +158,12 @@ export default function Board() {
                 }
             } catch (err) {
                 console.error(err);
-                toast.error('Failed to parse PDF file.');
+                toast.error('This PDF could not be opened.');
             } finally {
                 setUploadProgress(null);
             }
         } else {
-            toast.error('Unsupported file format. Please upload images or PDFs.');
+            toast.error('Only images and PDFs can be added here.');
         }
     }, [activeOpacity, addLayer, saveHistory]);
 
@@ -157,20 +196,24 @@ export default function Board() {
         // Register thumbnail generator for auto-save
         useCanvasStore.getState().setGetThumbnailFn(() => {
             if (!stageRef.current) return null;
-            return stageRef.current.toDataURL({ pixelRatio: 0.2 });
+            return renderThumbnail(stageRef.current);
         });
         
-        return () => window.removeEventListener('resize', handleResize);
+        return () => {
+            window.removeEventListener('resize', handleResize);
+            useCanvasStore.getState().setGetThumbnailFn(() => null);
+        };
     }, []);
 
     useEffect(() => {
-        const interval = setInterval(() => setLaserPoints((prev) => (prev.length > 0 ? prev.slice(2) : [])), LASER_FADE_INTERVAL_MS);
-        return () => clearInterval(interval);
-    }, []);
+        if (!laserPoints.length) return;
+        const timer = setTimeout(() => setLaserPoints((prev) => prev.slice(2)), LASER_FADE_INTERVAL_MS);
+        return () => clearTimeout(timer);
+    }, [laserPoints]);
 
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key === '/') {
+            if (e.key === '/' && !e.ctrlKey && !e.metaKey) {
                 const active = document.activeElement;
                 if (
                     active &&
@@ -195,29 +238,11 @@ export default function Board() {
                 });
             }
             
-            // Thumbnail Save (Ctrl+S)
+            // Everything saves by itself; Ctrl+S just does it now.
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
                 e.preventDefault();
-                
-                const stage = stageRef.current;
-                if (!stage || !boardId || isReadOnly) return;
-                
-                toast.promise(
-                    async () => {
-                        const dataURL = stage.toDataURL({ pixelRatio: 0.5 });
-                        const res = await fetch(`/api/board/${boardId}/thumbnail`, {
-                            method: 'PATCH',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ thumbnail: dataURL })
-                        });
-                        if (!res.ok) throw new Error('Failed to save thumbnail');
-                    },
-                    {
-                        loading: 'Saving thumbnail...',
-                        success: 'Board saved successfully!',
-                        error: 'Failed to save board'
-                    }
-                );
+                const store = useCanvasStore.getState();
+                if (store.boardId && !store.isReadOnly) void store.saveToCloud(store.boardId);
             }
         };
 
@@ -441,7 +466,7 @@ export default function Board() {
             if (!pointer) return;
             const mousePointTo = { x: (pointer.x - stage.x()) / oldScale, y: (pointer.y - stage.y()) / oldScale };
             const newScale = e.evt.deltaY > 0 ? oldScale / scaleBy : oldScale * scaleBy;
-            const clampedScale = Math.max(0.1, Math.min(newScale, 5));
+            const clampedScale = Math.max(ZOOM_MIN, Math.min(newScale, ZOOM_MAX));
             setZoom(clampedScale);
             setCamera({ x: pointer.x - mousePointTo.x * clampedScale, y: pointer.y - mousePointTo.y * clampedScale });
         } else {
@@ -450,9 +475,16 @@ export default function Board() {
     }, [camera, setCamera, setZoom]);
 
     // ─── Touch Pinch-to-Zoom Handlers ───────────────────────
-    const handleTouchStart = useCallback((e: Konva.KonvaEventObject<TouchEvent>) => {
+    const handleTouchStart = (e: Konva.KonvaEventObject<TouchEvent>) => {
         if (e.evt.touches.length === 2) {
             e.evt.preventDefault();
+            // The first finger may have begun a stroke or box; this is a pinch, so drop it.
+            if (currentShapeId.current) removeLayer(currentShapeId.current);
+            currentShapeId.current = null;
+            setIsDrawing(false);
+            setSelectionBox(null);
+            setLassoPoints([]);
+            stageRef.current?.stopDrag();
             const touch1 = e.evt.touches[0];
             const touch2 = e.evt.touches[1];
             lastTouchDistance.current = Math.hypot(touch1.clientX - touch2.clientX, touch1.clientY - touch2.clientY);
@@ -463,9 +495,9 @@ export default function Board() {
         } else {
             handlePointerDown(e);
         }
-    }, []);
+    };
 
-    const handleTouchMove = useCallback((e: Konva.KonvaEventObject<TouchEvent>) => {
+    const handleTouchMove = (e: Konva.KonvaEventObject<TouchEvent>) => {
         if (e.evt.touches.length === 2) {
             e.evt.preventDefault();
             const stage = stageRef.current;
@@ -482,7 +514,7 @@ export default function Board() {
             const oldScale = stage.scaleX();
             const scaleBy = dist / lastTouchDistance.current;
             const newScale = oldScale * scaleBy;
-            const clampedScale = Math.max(0.1, Math.min(newScale, 5));
+            const clampedScale = Math.max(ZOOM_MIN, Math.min(newScale, ZOOM_MAX));
 
             // Pan based on the movement of the center point between touches
             const dx = center.x - lastTouchCenter.current.x;
@@ -505,15 +537,15 @@ export default function Board() {
         } else {
             handlePointerMove(e);
         }
-    }, [setZoom, setCamera]);
+    };
 
-    const handleTouchEnd = useCallback((e: Konva.KonvaEventObject<TouchEvent>) => {
+    const handleTouchEnd = (e: Konva.KonvaEventObject<TouchEvent>) => {
         if (e.evt.touches.length < 2) {
             lastTouchDistance.current = null;
             lastTouchCenter.current = null;
         }
         handlePointerUp();
-    }, []);
+    };
 
     // ─── Pointer Handlers ────────────────────────────────
     const handlePointerDown = useCallback((e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
@@ -610,16 +642,6 @@ export default function Board() {
             return;
         }
 
-        if ((activeTool as string) === 'embed') {
-            setSelectedLayerId(null);
-            const newId = uuidv4();
-            addLayer({ id: newId, type: 'embed', x: pos.x, y: pos.y, width: 400, height: 300, fill: '#ffffff', embedUrl: '', opacity: activeOpacity });
-            setActiveTool('select');
-            setSelectedLayerId(newId);
-            saveHistory();
-            return;
-        }
-
         if (activeTool === 'text' || activeTool === 'sticky') {
             setSelectedLayerId(null);
             const newId = uuidv4();
@@ -642,7 +664,7 @@ export default function Board() {
             id: newId,
             type: activeTool === 'shape' ? activeShape : activeTool === 'eraser' ? 'eraser' : (activeTool as any),
             x: pos.x, y: pos.y, width: 0, height: 0,
-            fill: (activeTool === 'pen' || activeTool === 'pencil') ? 'transparent' : activeColor,
+            fill: (activeTool === 'pen' || activeTool === 'pencil') ? 'transparent' : activeTool === 'shape' && activeColor === '#000000' && FILLED_SHAPES.has(activeShape) ? DEFAULT_SHAPE_FILL : activeColor,
             stroke: activeTool === 'pen' || activeTool === 'pencil' ? activeColor : undefined,
             points: activeTool === 'pen' || activeTool === 'pencil' || activeTool === 'eraser' ? [0, 0] : undefined,
             eraserSize: activeTool === 'eraser' ? eraserSize : undefined,
@@ -853,11 +875,35 @@ export default function Board() {
                     });
                 }
             }
+            if (currentShape && activeTool !== 'pen' && activeTool !== 'pencil' && activeTool !== 'eraser') {
+                const isLine = currentShape.type === 'arrow' || currentShape.type === 'straight-line';
+                if (Math.abs(currentShape.width) < 5 && Math.abs(currentShape.height) < 5) {
+                    if (isLine) {
+                        // A click without a drag is not a line.
+                        removeLayer(currentShape.id);
+                        currentShapeId.current = null;
+                        setActiveSnapPoint(null);
+                        return;
+                    }
+                    const size = currentShape.type === 'frame' ? { width: 800, height: 450 } : { width: 140, height: 100 };
+                    updateLayer(currentShape.id, { ...size, x: currentShape.x - size.width / 2, y: currentShape.y - size.height / 2 });
+                } else if (!isLine && (currentShape.width < 0 || currentShape.height < 0)) {
+                    // Dragged up or left: store a normal box, which everything else expects.
+                    updateLayer(currentShape.id, {
+                        x: Math.min(currentShape.x, currentShape.x + currentShape.width),
+                        y: Math.min(currentShape.y, currentShape.y + currentShape.height),
+                        width: Math.abs(currentShape.width),
+                        height: Math.abs(currentShape.height),
+                    });
+                }
+                setActiveTool('select');
+                setSelectedLayerId(currentShape.id);
+            }
             currentShapeId.current = null;
             setActiveSnapPoint(null);
             saveHistory();
         }
-    }, [isDrawing, activeTool, lassoPoints, selectionBox, setIsDrawing, setSelectedLayerIds, setSelectedLayerId, saveHistory]);
+    }, [isDrawing, activeTool, activeSnapPoint, lassoPoints, selectionBox, setIsDrawing, setSelectedLayerIds, setSelectedLayerId, saveHistory, setActiveTool, updateLayer, removeLayer]);
 
     // ─── Layer Callbacks ─────────────────────────────────
     const recalculateConnectedArrows = useCallback((draggedId: string, nextX: number, nextY: number) => {
@@ -953,12 +999,11 @@ export default function Board() {
                     const nx = sLayer.x + dx;
                     const ny = sLayer.y + dy;
                     updateLayer(selectedId, { x: nx, y: ny });
-                    
-                    if (sLayer.points) {
-                        const newPoints = sLayer.points.map((p, i) => i % 2 === 0 ? p + dx : p + dy);
-                        updateLayer(selectedId, { points: newPoints });
+                    if (sLayer.type === 'group' || sLayer.type === 'frame') {
+                        storeLayers
+                            .filter((child) => (child.parentId === selectedId || child.frameId === selectedId) && !selectedIds.includes(child.id))
+                            .forEach((child) => updateLayer(child.id, { x: child.x + dx, y: child.y + dy }));
                     }
-                    
                     recalculateConnectedArrows(selectedId, nx, ny);
                 }
             });
@@ -1173,9 +1218,24 @@ export default function Board() {
             }
         }
 
-        if (!isLocked && activeTool === 'select') setSelectedLayerId(targetId);
-        if (!isLocked && activeTool === 'object-eraser' && !layer?.isLocked) { removeLayer(targetId); saveHistory(); }
-    }, [isLocked, activeTool, setSelectedLayerId, removeLayer, saveHistory]);
+        if (!isLocked && activeTool === 'select') {
+            const { selectedLayerIds: current } = useCanvasStore.getState();
+            const event = window.event as MouseEvent | undefined;
+            // Shift adds to or removes from the selection.
+            if (event?.shiftKey) setSelectedLayerIds(current.includes(targetId) ? current.filter((item) => item !== targetId) : [...current, targetId]);
+            else setSelectedLayerId(targetId);
+        }
+        if (!isLocked && activeTool === 'object-eraser') useCanvasStore.getState().deleteLayers([targetId]);
+    }, [isLocked, activeTool, setSelectedLayerId]);
+
+    const handleLayerDblClick = useCallback((layer: Layer, e: Konva.KonvaEventObject<MouseEvent>) => {
+        if (isReadOnly || isLocked || layer.isLocked || activeTool !== 'select') return;
+        const editable = ['text', 'sticky', 'rectangle', 'ellipse', 'diamond', 'hexagon', 'triangle', 'arrow', 'straight-line'];
+        if (editable.includes(layer.type)) {
+            const { x, y } = e.target.absolutePosition();
+            setEditingText({ id: layer.id, x, y, text: layer.text || '' });
+        }
+    }, [isReadOnly, isLocked, activeTool]);
 
     const handleTextDblClick = useCallback((id: string, x: number, y: number, text: string) => {
         setEditingText({ id, x, y, text });
@@ -1197,6 +1257,25 @@ export default function Board() {
             setHoveredShapeId((prev) => (prev === id ? null : prev));
         }, 800);
     }, []);
+
+    // Open with everything in view. This component mounts once the board has loaded.
+    useEffect(() => {
+        const store = useCanvasStore.getState();
+        if (!store.layers.length) return;
+        const view = fitView(store.layers, { width: window.innerWidth, height: window.innerHeight }, Math.min(100, window.innerWidth * 0.08));
+        store.setZoom(view.zoom);
+        store.setCamera(view.camera);
+    }, []);
+
+    const finishEditing = () => {
+        if (!editingText) return;
+        const { id, text } = editingText;
+        setEditingText(null);
+        if (!text.trim() && layers.find((layer) => layer.id === id)?.type === 'text') removeLayer(id);
+        else updateLayer(id, { text });
+        if (activeTool === 'text' || activeTool === 'sticky') setActiveTool('select');
+        saveHistory();
+    };
 
     // ─── Render ──────────────────────────────────────────
     const editingLayer = editingText ? layers.find((l) => l.id === editingText.id) : null;
@@ -1350,6 +1429,7 @@ export default function Board() {
         };
 
         addLayers([childNode, arrowNode]);
+        recalculateConnectedArrows(newId, newX, newY);
         setSelectedLayerId(newId);
         setActiveTool('select');
         saveHistory();
@@ -1405,8 +1485,6 @@ export default function Board() {
         >
             {/* Absolute positioning layer for HTML Overlays */}
             <div className="absolute inset-0 pointer-events-none z-[100]">
-                {activeTool === 'comment' && <CommentOverlay />}
-                <MindMapOverlay />
                 <CodeBlockOverlay />
                 <IframeEmbedOverlay />
                 {layers.filter(l => l.link).map(layer => {
@@ -1425,7 +1503,8 @@ export default function Board() {
                             title={`Open Link: ${layer.link}`}
                             onClick={(e) => {
                                 e.stopPropagation();
-                                window.open(layer.link, '_blank');
+                                const url = safeUrl(layer.link);
+                                if (url) window.open(url, '_blank', 'noopener,noreferrer');
                             }}
                         >
                             <ExternalLink className="w-3 h-3 text-blue-500" />
@@ -1443,8 +1522,8 @@ export default function Board() {
                     value={editingText.text}
                     autoFocus
                     onChange={(e) => setEditingText({ ...editingText, text: e.target.value })}
-                    onBlur={() => { updateLayer(editingText.id, { text: editingText.text }); setEditingText(null); saveHistory(); }}
-                    onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.blur(); } }}
+                    onBlur={finishEditing}
+                    onKeyDown={(e) => { if (e.key === 'Escape' || (e.key === 'Enter' && !e.shiftKey)) { e.preventDefault(); e.currentTarget.blur(); } }}
                 />
             )}
 
@@ -1461,87 +1540,54 @@ export default function Board() {
                 >
                     {/* Top */}
                     <button 
-                        className="absolute left-1/2 -translate-x-1/2 -top-8 w-6 h-6 bg-violet-600 hover:bg-violet-500 hover:scale-110 active:scale-95 text-white rounded-full flex items-center justify-center shadow-lg pointer-events-auto transition-all duration-200 ring-2 ring-black"
+                        className="absolute left-1/2 -translate-x-1/2 -top-8 size-5 rounded-full bg-primary/70 text-primary-foreground hover:bg-primary hover:scale-125 flex items-center justify-center pointer-events-auto transition-all"
                         onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); handleAddNode('top', selectedLayer); }}
-                    ><Plus className="w-4 h-4" /></button>
+                        aria-label="Add a connected shape" title="Add a connected shape"
+                    ><Plus className="size-3" /></button>
                     {/* Right */}
                     <button 
-                        className="absolute top-1/2 -translate-y-1/2 -right-8 w-6 h-6 bg-violet-600 hover:bg-violet-500 hover:scale-110 active:scale-95 text-white rounded-full flex items-center justify-center shadow-lg pointer-events-auto transition-all duration-200 ring-2 ring-black"
+                        className="absolute top-1/2 -translate-y-1/2 -right-8 size-5 rounded-full bg-primary/70 text-primary-foreground hover:bg-primary hover:scale-125 flex items-center justify-center pointer-events-auto transition-all"
                         onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); handleAddNode('right', selectedLayer); }}
-                    ><Plus className="w-4 h-4" /></button>
+                        aria-label="Add a connected shape" title="Add a connected shape"
+                    ><Plus className="size-3" /></button>
                     {/* Bottom */}
                     <button 
-                        className="absolute left-1/2 -translate-x-1/2 -bottom-8 w-6 h-6 bg-violet-600 hover:bg-violet-500 hover:scale-110 active:scale-95 text-white rounded-full flex items-center justify-center shadow-lg pointer-events-auto transition-all duration-200 ring-2 ring-black"
+                        className="absolute left-1/2 -translate-x-1/2 -bottom-8 size-5 rounded-full bg-primary/70 text-primary-foreground hover:bg-primary hover:scale-125 flex items-center justify-center pointer-events-auto transition-all"
                         onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); handleAddNode('bottom', selectedLayer); }}
-                    ><Plus className="w-4 h-4" /></button>
+                        aria-label="Add a connected shape" title="Add a connected shape"
+                    ><Plus className="size-3" /></button>
                     {/* Left */}
                     <button 
-                        className="absolute top-1/2 -translate-y-1/2 -left-8 w-6 h-6 bg-violet-600 hover:bg-violet-500 hover:scale-110 active:scale-95 text-white rounded-full flex items-center justify-center shadow-lg pointer-events-auto transition-all duration-200 ring-2 ring-black"
+                        className="absolute top-1/2 -translate-y-1/2 -left-8 size-5 rounded-full bg-primary/70 text-primary-foreground hover:bg-primary hover:scale-125 flex items-center justify-center pointer-events-auto transition-all"
                         onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); handleAddNode('left', selectedLayer); }}
-                    ><Plus className="w-4 h-4" /></button>
+                        aria-label="Add a connected shape" title="Add a connected shape"
+                    ><Plus className="size-3" /></button>
                 </div>
             )}
 
             {embedPrompt && (
-                <div 
-                    className="absolute z-[60] bg-zinc-950/90 backdrop-blur-md p-4 rounded-xl shadow-2xl border border-white/10 flex gap-2 animate-in fade-in zoom-in-95"
+                <form
+                    className="absolute z-[60] flex max-w-[calc(100vw-1rem)] gap-2 rounded-xl border bg-popover p-2 shadow-lg"
                     style={{
-                        left: camera.x + embedPrompt.x * zoom,
-                        top: camera.y + embedPrompt.y * zoom,
+                        left: Math.max(8, Math.min(camera.x + embedPrompt.x * zoom, dimensions.width - 400)),
+                        top: Math.max(70, Math.min(camera.y + embedPrompt.y * zoom, dimensions.height - 200)),
+                    }}
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        const url = safeUrl(new FormData(e.currentTarget).get('url'), ['http:', 'https:']);
+                        if (!url) return void toast.error('That does not look like a web address.');
+                        const newId = uuidv4();
+                        addLayer({ id: newId, type: 'embed', x: embedPrompt.x, y: embedPrompt.y, width: 480, height: 320, embedUrl: toEmbedUrl(url), fill: '#ffffff' });
+                        setActiveTool('select');
+                        setSelectedLayerId(newId);
+                        saveHistory();
+                        setEmbedPrompt(null);
                     }}
                 >
-                    <input 
-                        type="url" 
-                        autoFocus
-                        placeholder="https://youtube.com/embed/..."
-                        className="bg-slate-900/50 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white w-64 focus:outline-none focus:ring-2 focus:ring-violet-500"
-                        onKeyDown={(e) => {
-                            if (e.key === 'Escape') setEmbedPrompt(null);
-                            if (e.key === 'Enter') {
-                                const url = e.currentTarget.value;
-                                if (url) {
-                                    const newId = uuidv4();
-                                    addLayer({
-                                        id: newId, type: 'embed',
-                                        x: embedPrompt.x, y: embedPrompt.y, width: 400, height: 300,
-                                        embedUrl: url, fill: 'transparent'
-                                    });
-                                    setActiveTool('select');
-                                    setSelectedLayerId(newId);
-                                    saveHistory();
-                                }
-                                setEmbedPrompt(null);
-                            }
-                        }}
-                    />
-                    <button 
-                        className="bg-violet-600 hover:bg-violet-500 text-white px-4 py-2 rounded-lg text-sm font-semibold transition-colors"
-                        onClick={(e) => {
-                            const input = e.currentTarget.previousElementSibling as HTMLInputElement;
-                            const url = input.value;
-                            if (url) {
-                                const newId = uuidv4();
-                                addLayer({
-                                    id: newId, type: 'embed',
-                                    x: embedPrompt.x, y: embedPrompt.y, width: 400, height: 300,
-                                    embedUrl: url, fill: 'transparent'
-                                });
-                                setActiveTool('select');
-                                setSelectedLayerId(newId);
-                                saveHistory();
-                            }
-                            setEmbedPrompt(null);
-                        }}
-                    >
-                        Embed
-                    </button>
-                    <button 
-                        className="text-slate-400 hover:text-white px-2"
-                        onClick={() => setEmbedPrompt(null)}
-                    >
-                        ✕
-                    </button>
-                </div>
+                    <Input name="url" autoFocus placeholder="Paste a web or YouTube link" className="w-64" onKeyDown={(e) => e.key === 'Escape' && setEmbedPrompt(null)} />
+                    <Button type="submit">Embed</Button>
+                    <Button type="button" variant="ghost" onClick={() => setEmbedPrompt(null)}>Cancel</Button>
+                </form>
             )}
 
             {cursorChat && cursorChat.isOpen && (
@@ -1626,21 +1672,21 @@ export default function Board() {
             )}
 
             {isDraggingFile && (
-                <div className="absolute inset-0 bg-indigo-600/10 backdrop-blur-[2px] border-4 border-dashed border-indigo-500 rounded-3xl m-4 flex flex-col items-center justify-center gap-3 z-[100] pointer-events-none animate-in fade-in zoom-in duration-200">
-                    <div className="bg-indigo-600 p-4 rounded-full shadow-lg border border-indigo-400">
-                        <Shapes className="w-8 h-8 text-white animate-bounce" />
+                <div className="absolute inset-0 bg-primary/10 border-2 border-dashed border-primary rounded-2xl m-4 flex flex-col items-center justify-center gap-3 z-[100] pointer-events-none animate-in fade-in zoom-in duration-200">
+                    <div className="bg-primary p-4 rounded-full">
+                        <Shapes className="size-6 text-primary-foreground" />
                     </div>
-                    <span className="font-extrabold text-indigo-400 text-lg uppercase tracking-wider">Drop images or PDFs here</span>
+                    <span className="font-medium text-primary">Drop images or PDFs here</span>
                 </div>
             )}
 
             {uploadProgress !== null && (
-                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-zinc-950/90 backdrop-blur-xl border border-white/10 p-6 rounded-2xl shadow-2xl flex flex-col items-center gap-4 z-[110] min-w-[280px]">
-                    <div className="flex items-center gap-2 text-white">
+                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-popover border p-6 rounded-2xl shadow-lg flex flex-col items-center gap-4 z-[110] min-w-[280px]">
+                    <div className="flex items-center gap-2">
                         <Loader2 className="w-5 h-5 text-violet-400 animate-spin" />
-                        <span className="font-bold text-sm">Processing Document...</span>
+                        <span className="font-bold text-sm">Adding PDF…</span>
                     </div>
-                    <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden border border-white/5">
+                    <div className="w-full bg-muted h-2 rounded-full overflow-hidden">
                         <div
                             className="bg-violet-600 h-full rounded-full transition-all duration-150 ease-out"
                             style={{ width: `${uploadProgress}%` }}
@@ -1653,11 +1699,12 @@ export default function Board() {
             <Stage
                 ref={stageRef}
                 width={dimensions.width} height={dimensions.height}
-                className={`touch-none ${activeTool === 'laser' ? 'cursor-crosshair' : ''}`}
+                className={`touch-none ${['select', 'hand', 'object-eraser'].includes(activeTool) ? '' : activeTool === 'text' ? 'cursor-text' : 'cursor-crosshair'}`}
                 x={camera.x} y={camera.y} scaleX={zoom} scaleY={zoom}
-                draggable={activeTool === 'hand'}
+                draggable={activeTool === 'hand' || (isReadOnly && activeTool === 'select')}
                 onContextMenu={(e) => {
                     e.evt.preventDefault();
+                    if (isReadOnly || isLocked) return;
                     if (e.target !== stageRef.current && e.target.name() !== 'background' && selectedLayerIds.length === 0) {
                         const id = e.target.id() || e.target.parent?.id();
                         if (id) {
@@ -1741,14 +1788,7 @@ export default function Board() {
                                 onDragMove={handleLayerDragMove}
                                 onClick={handleLayerClick}
                                 isReadOnly={isReadOnly}
-                                onDblClick={(e) => {
-                                    if (isReadOnly) return;
-                                    if (layer.type === 'text' || layer.type === 'sticky' || layer.type === 'rectangle' || layer.type === 'ellipse' || layer.type === 'diamond' || layer.type === 'hexagon' || layer.type === 'triangle' || layer.type === 'arrow' || layer.type === 'straight-line') {
-                                        if (activeTool === 'select' && !isLocked) {
-                                            handleTextDblClick(layer.id, e.target.absolutePosition().x, e.target.absolutePosition().y, layer.text || '');
-                                        }
-                                    }
-                                }}
+                                onDblClick={handleLayerDblClick}
                                 onTextDblClick={handleTextDblClick}
                                 onMouseEnter={handleMouseEnter}
                                 onMouseLeave={handleMouseLeave}
@@ -1890,7 +1930,6 @@ export default function Board() {
                 </KonvaLayer>
             </Stage>
             <CommentOverlay />
-            <MindMapOverlay />
             <LiveCursors />
             {contextMenuPos && (
                 <CanvasContextMenu 
@@ -1908,18 +1947,12 @@ export default function Board() {
                     onCopyMermaid={() => {
                         const code = exportToMermaid(layers.filter(l => selectedLayerIds.includes(l.id)));
                         navigator.clipboard.writeText(code);
-                        toast.success("Mermaid code copied to clipboard");
+                        toast.success("Mermaid copied");
                     }}
-                    onDelete={() => {
-                        selectedLayerIds.forEach(id => removeLayer(id));
-                        setSelectedLayerIds([]);
-                        setSelectedLayerId(null);
-                        saveHistory();
-                    }}
+                    onDelete={() => useCanvasStore.getState().deleteLayers(selectedLayerIds)}
                 />
             )}
             <SummaryExplainerDrawer />
-            <CanvasSearch />
         </div>
     );
 }

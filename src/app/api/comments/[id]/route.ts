@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { publish } from '@/features/realtime/bus';
+import { rateLimit } from '@/shared/server/rate-limit';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/features/auth/config';
 import prisma from '@/shared/lib/prisma';
@@ -18,10 +20,13 @@ export async function POST(
         }
 
         const { id } = await params;
+        const limited = await rateLimit(`comment:${session.user.id}`, 30, 60);
+        if (limited) return limited;
+
         const body = await request.json();
         const { content } = body;
 
-        if (!content || typeof content !== 'string' || content.trim() === '') {
+        if (!content || typeof content !== 'string' || content.trim() === '' || content.length > 5000) {
             return NextResponse.json({ error: 'Missing required field: content' }, { status: 400 });
         }
 
@@ -55,18 +60,7 @@ export async function POST(
         });
 
         // Broadcast reply via SSE to active clients on this board
-        const clients = (globalThis as any).presenceClientsMap?.get(parentComment.boardId);
-        if (clients) {
-            const payload = JSON.stringify({ type: 'comment-update', payload: reply, parentId: id });
-            const encoder = new TextEncoder();
-            clients.forEach((client: any) => {
-                try {
-                    client.controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
-                } catch (_e) {
-                    // Ignore broken pipes
-                }
-            });
-        }
+        await publish(parentComment.boardId, { type: 'comment-update' });
 
         return NextResponse.json(reply);
     } catch (error) {
@@ -125,18 +119,7 @@ export async function PATCH(
         });
 
         // Broadcast comment update via SSE to active clients on this board
-        const clients = (globalThis as any).presenceClientsMap?.get(comment.boardId);
-        if (clients) {
-            const payload = JSON.stringify({ type: 'comment-update', payload: updatedComment });
-            const encoder = new TextEncoder();
-            clients.forEach((client: any) => {
-                try {
-                    client.controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
-                } catch (_e) {
-                    // Ignore broken pipes
-                }
-            });
-        }
+        await publish(comment.boardId, { type: 'comment-update' });
 
         return NextResponse.json(updatedComment);
     } catch (error) {

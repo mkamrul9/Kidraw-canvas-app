@@ -16,7 +16,7 @@ export async function PATCH(
         const { id } = await params;
         const { title } = await request.json();
 
-        if (typeof title !== 'string' || title.trim().length === 0) {
+        if (typeof title !== 'string' || title.trim().length === 0 || title.length > 200) {
             return new NextResponse('Invalid title', { status: 400 });
         }
 
@@ -36,7 +36,8 @@ export async function PATCH(
 
         const updatedBoard = await prisma.board.update({
             where: { id },
-            data: { title: title.trim() }
+            data: { title: title.trim() },
+            select: { title: true }
         });
 
         return NextResponse.json({ success: true, title: updatedBoard.title });

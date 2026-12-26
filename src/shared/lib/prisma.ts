@@ -2,7 +2,8 @@ import { PrismaClient } from '@prisma/client';
 
 const prismaClientSingleton = () => {
     return new PrismaClient({
-        log: ['query', 'info', 'warn', 'error'],
+        // Query logging costs time and leaks user content into logs; opt in when debugging.
+        log: process.env.PRISMA_LOG_QUERIES === 'true' ? ['query', 'warn', 'error'] : ['warn', 'error'],
     });
 };
 

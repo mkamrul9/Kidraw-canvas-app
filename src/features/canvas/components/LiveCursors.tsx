@@ -4,37 +4,22 @@ import { usePresenceStore } from '../store/usePresenceStore';
 import { useCanvasStore } from '../store/useCanvasStore';
 import { useEffect, useState } from 'react';
 
-// Heartbeat to clean up idle/stale cursors every second
-function useCursorCleanup() {
-    const { others, removePresence } = usePresenceStore();
-    const [, setTick] = useState(0);
-
-    useEffect(() => {
-        const interval = setInterval(() => {
-            const now = Date.now();
-            const IDLE_TIMEOUT_MS = 6000; // 6 seconds auto-fadeout
-
-            Object.values(others).forEach((user) => {
-                if (now - user.lastActive > IDLE_TIMEOUT_MS) {
-                    removePresence(user.userId);
-                }
-            });
-            setTick((t) => t + 1);
-        }, 1000);
-
-        return () => clearInterval(interval);
-    }, [others, removePresence]);
-}
+const HIDE_CURSOR_AFTER_MS = 8000;
 
 export default function LiveCursors() {
     const { others } = usePresenceStore();
     const { camera, zoom } = useCanvasStore();
 
-    useCursorCleanup();
+    // Re-render every second so idle cursors fade; the person stays listed as present.
+    const [now, setNow] = useState(() => Date.now());
+    useEffect(() => {
+        const interval = setInterval(() => setNow(Date.now()), 1000);
+        return () => clearInterval(interval);
+    }, []);
 
     return (
         <div className="absolute inset-0 pointer-events-none overflow-hidden z-[75]">
-            {Object.values(others).map((user) => {
+            {Object.values(others).filter((user) => user.hasCursor && now - user.lastMoved < HIDE_CURSOR_AFTER_MS).map((user) => {
                 const screenX = user.x * zoom + camera.x;
                 const screenY = user.y * zoom + camera.y;
 

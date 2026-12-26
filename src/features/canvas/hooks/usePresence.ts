@@ -1,151 +1,115 @@
 'use client';
 
-import { useEffect, useRef, useCallback } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { usePresenceStore } from '../store/usePresenceStore';
 import { useCanvasStore } from '../store/useCanvasStore';
 import { useCommentStore } from '../store/useCommentStore';
-import { useSession } from 'next-auth/react';
+import { getClientId } from '../lib/client-id';
 
-const getOrCreateGuestId = () => {
-    if (typeof window === 'undefined') return 'guest-ssr';
-    let id = sessionStorage.getItem('kidraw_guest_id');
-    if (!id) {
-        id = `guest-${Math.random().toString(36).substring(2, 11)}`;
-        sessionStorage.setItem('kidraw_guest_id', id);
-    }
-    return id;
-};
+const CURSOR_INTERVAL_MS = 120;
+const HEARTBEAT_MS = 25_000;
+const REFRESH_MS = 30_000;
 
 export function usePresence(boardId: string | null) {
-    const { data: session } = useSession();
-    const { updatePresence, removePresence, clearPresence } = usePresenceStore();
-    const eventSourceRef = useRef<EventSource | null>(null);
-    const lastSentRef = useRef<number>(0);
-    const pendingUpdateRef = useRef<{ x: number; y: number; text: string } | null>(null);
-    const throttleTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+    const latest = useRef({ x: 0, y: 0, text: '', hasCursor: false });
+    const lastSent = useRef(0);
+    const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    const guestId = getOrCreateGuestId();
-    const effectiveUserId = session?.user?.id || guestId;
+    const send = useCallback(() => {
+        if (!boardId) return;
+        lastSent.current = Date.now();
+        fetch(`/api/board/${boardId}/presence?clientId=${getClientId()}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ type: 'cursor', ...latest.current }),
+        }).catch(() => {
+            // Cursors are best effort.
+        });
+    }, [boardId]);
 
-    // 1. Establish SSE Connection
     useEffect(() => {
-        if (!boardId || !effectiveUserId) {
-            clearPresence();
-            return;
-        }
+        if (!boardId) return;
+        const presence = usePresenceStore.getState();
+        const canvas = useCanvasStore.getState;
+        const source = new EventSource(`/api/board/${boardId}/presence?clientId=${getClientId()}`);
 
-        const eventSource = new EventSource(`/api/board/${boardId}/presence?guestId=${guestId}`);
-        eventSourceRef.current = eventSource;
+        // Anything sent while the stream was down is gone, so catch up on every (re)connect.
+        source.onopen = () => {
+            send();
+            canvas().refreshFromCloud();
+        };
 
-        eventSource.onmessage = (event) => {
+        source.onmessage = (message) => {
+            let event;
             try {
-                const data = JSON.parse(event.data);
-                console.log('[DEBUG] SSE received message:', data.type || 'presence', data);
-                if (data.disconnected) {
-                    removePresence(data.userId);
-                    return;
-                }
-
-                if (data.type === 'draw-add') {
-                    useCanvasStore.getState().addLayer(data.layer, true);
-                } else if (data.type === 'draw-update') {
-                    useCanvasStore.getState().updateLayer(data.id, data.attributes, true);
-                } else if (data.type === 'draw-update-batch') {
-                    const store = useCanvasStore.getState();
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                    data.updates.forEach((item: any) => {
-                        store.updateLayer(item.id, item.attributes, true);
-                    });
-                } else if (data.type === 'draw-remove') {
-                    useCanvasStore.getState().removeLayer(data.id, true);
-                } else if (data.type === 'comment-update') {
-                    if (boardId) useCommentStore.getState().fetchComments(boardId);
-                } else {
-                    updatePresence(data.userId, data);
-                    
-                    // Follow Mode logic
-                    const { followedUserId, setCamera, camera, zoom } = useCanvasStore.getState();
-                    if (followedUserId === data.userId && data.x !== undefined && data.y !== undefined) {
-                        const centerX = window.innerWidth / 2;
-                        const centerY = window.innerHeight / 2;
-                        setCamera({
-                            x: centerX - data.x * zoom,
-                            y: centerY - data.y * zoom
-                        });
+                event = JSON.parse(message.data);
+            } catch {
+                return;
+            }
+            switch (event.type) {
+                case 'join':
+                    presence.updatePresence(event.userId, { name: event.name, image: event.image });
+                    send(); // Introduce ourselves to the newcomer.
+                    break;
+                case 'leave':
+                    presence.removePresence(event.userId);
+                    break;
+                case 'draw-add':
+                    canvas().applyRemote({ upserts: [event.layer], removes: [] });
+                    break;
+                case 'draw-remove':
+                    canvas().applyRemote({ upserts: [], removes: [event.id] });
+                    break;
+                case 'draw-sync':
+                    canvas().applyRemote({ upserts: event.upserts ?? [], removes: event.removes ?? [] });
+                    break;
+                case 'draw-update-batch':
+                    canvas().applyRemotePatches(event.updates ?? []);
+                    break;
+                case 'saved':
+                    if (event.clientId !== getClientId()) canvas().refreshFromCloud(event.revision);
+                    break;
+                case 'comment-update':
+                    useCommentStore.getState().fetchComments(boardId);
+                    break;
+                case 'cursor': {
+                    presence.updatePresence(event.userId, event);
+                    const { followedUserId, setCamera, zoom } = canvas();
+                    if (followedUserId === event.userId && event.hasCursor) {
+                        setCamera({ x: window.innerWidth / 2 - event.x * zoom, y: window.innerHeight / 2 - event.y * zoom });
                     }
                 }
-            } catch (_err) {
-                // Ignore ping or malformed JSON
             }
         };
 
-        eventSource.onerror = () => {
-            // Auto-reconnect will be handled by EventSource automatically
-        };
+        const heartbeat = setInterval(() => {
+            send();
+            presence.pruneInactive(HEARTBEAT_MS * 3);
+        }, HEARTBEAT_MS);
+        // Safety net for hosts where live events cannot cross servers.
+        const refresh = setInterval(() => {
+            if (document.visibilityState === 'visible') canvas().refreshFromCloud();
+        }, REFRESH_MS);
 
         return () => {
-            eventSource.close();
-            eventSourceRef.current = null;
-            clearPresence();
+            source.close();
+            clearInterval(heartbeat);
+            clearInterval(refresh);
+            if (timer.current) clearTimeout(timer.current);
+            timer.current = null;
+            presence.clearPresence();
         };
-    }, [boardId, effectiveUserId, guestId, updatePresence, removePresence, clearPresence]);
-
-    // 2. Broadcast Function (Throttled POST requests)
-    const sendUpdate = useCallback(async (x: number, y: number, text: string) => {
-        if (!boardId || !effectiveUserId) return;
-
-        try {
-            await fetch(`/api/board/${boardId}/presence?guestId=${guestId}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    x,
-                    y,
-                    text,
-                    name: session?.user?.name || 'Guest',
-                    image: session?.user?.image || null,
-                }),
-            });
-        } catch (err) {
-            console.error('Failed to send presence update:', err);
-        }
-    }, [boardId, effectiveUserId, guestId, session]);
+    }, [boardId, send]);
 
     const updateMyPresence = useCallback((x: number, y: number, text: string) => {
-        const now = Date.now();
-        const THROTTLE_MS = 250; // Throttled to 4 updates per second to avoid crashing the server
-
-        pendingUpdateRef.current = { x, y, text };
-
-        if (now - lastSentRef.current >= THROTTLE_MS) {
-            // Send immediately
-            lastSentRef.current = now;
-            sendUpdate(x, y, text);
-            if (throttleTimeoutRef.current) {
-                clearTimeout(throttleTimeoutRef.current);
-                throttleTimeoutRef.current = null;
-            }
-        } else if (!throttleTimeoutRef.current) {
-            // Queue for execution after throttle window
-            throttleTimeoutRef.current = setTimeout(() => {
-                const pending = pendingUpdateRef.current;
-                if (pending) {
-                    lastSentRef.current = Date.now();
-                    sendUpdate(pending.x, pending.y, pending.text);
-                }
-                throttleTimeoutRef.current = null;
-            }, THROTTLE_MS - (now - lastSentRef.current));
-        }
-    }, [sendUpdate]);
-
-    // Clean up timeouts
-    useEffect(() => {
-        return () => {
-            if (throttleTimeoutRef.current) {
-                clearTimeout(throttleTimeoutRef.current);
-            }
-        };
-    }, []);
+        latest.current = { x, y, text, hasCursor: true };
+        // Alone on the board: nobody to show the cursor to.
+        if (timer.current || Object.keys(usePresenceStore.getState().others).length === 0) return;
+        timer.current = setTimeout(() => {
+            timer.current = null;
+            send();
+        }, Math.max(0, CURSOR_INTERVAL_MS - (Date.now() - lastSent.current)));
+    }, [send]);
 
     return { updateMyPresence };
 }

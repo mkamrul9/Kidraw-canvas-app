@@ -4,6 +4,14 @@ import { useCanvasStore } from '@/features/canvas/store/useCanvasStore';
 import { Layer } from '@/features/canvas/types';
 import { Globe2 } from 'lucide-react';
 import { useState } from 'react';
+import { toast } from 'sonner';
+import { safeUrl } from '@/shared/lib/safe-url';
+
+/** YouTube pages refuse to be framed; their embed address does not. */
+export function toEmbedUrl(url: string): string {
+    const id = url.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/)|youtu\.be\/)([\w-]{6,})/)?.[1];
+    return id ? `https://www.youtube.com/embed/${id}` : url;
+}
 
 export default function IframeEmbedOverlay() {
     const { layers, zoom, camera, updateLayer, activeTool, isDrawing, isLocked, selectedLayerId, saveHistory } = useCanvasStore();
@@ -48,17 +56,9 @@ function EmbedCard({ layer, zoom, camera, isLocked, isSelected, updateLayer, sav
     const [tempUrl, setTempUrl] = useState(layer.embedUrl || '');
 
     const handleSaveUrl = () => {
-        let finalUrl = tempUrl;
-        
-        // Auto-convert YouTube links to embed links
-        if (finalUrl.includes('youtube.com/watch?v=')) {
-            const videoId = finalUrl.split('v=')[1]?.split('&')[0];
-            finalUrl = `https://www.youtube.com/embed/${videoId}`;
-        } else if (finalUrl.includes('youtu.be/')) {
-            const videoId = finalUrl.split('youtu.be/')[1]?.split('?')[0];
-            finalUrl = `https://www.youtube.com/embed/${videoId}`;
-        }
-
+        const url = safeUrl(tempUrl, ['http:', 'https:']);
+        if (!url) return void toast.error('That does not look like a web address.');
+        const finalUrl = toEmbedUrl(url);
         updateLayer(layer.id, { embedUrl: finalUrl });
         saveHistory();
         setIsEditingUrl(false);
@@ -118,12 +118,14 @@ function EmbedCard({ layer, zoom, camera, isLocked, isSelected, updateLayer, sav
                             Embed Link
                         </button>
                     </div>
-                ) : layer.embedUrl ? (
+                ) : safeUrl(layer.embedUrl, ['http:', 'https:']) ? (
                     <iframe
                         src={layer.embedUrl}
                         className="w-full h-full border-none"
                         title="Embed"
                         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        sandbox="allow-scripts allow-same-origin allow-popups allow-forms allow-presentation"
+                        referrerPolicy="strict-origin-when-cross-origin"
                         allowFullScreen
                     />
                 ) : (

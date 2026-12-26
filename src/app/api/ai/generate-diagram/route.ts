@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenAI } from "@google/genai";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/features/auth/config";
+import { rateLimit } from "@/shared/server/rate-limit";
 
 const systemInstruction = `You are a technical architecture assistant for a digital whiteboard.
 The user provides a text prompt describing a flow, architecture, ERD, or diagram.
@@ -30,6 +31,10 @@ export async function POST(req: NextRequest) {
         if (!session?.user?.id) {
             return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
         }
+
+        // Each call costs money, so cap usage per person.
+        const limited = await rateLimit(`ai:${session.user.id}`, 30, 3600);
+        if (limited) return limited;
 
         const { prompt } = await req.json();
 

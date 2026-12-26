@@ -16,9 +16,13 @@ export async function PATCH(
         const { id } = await params;
         const body = await request.json();
         const { isPublic, publicRole } = body;
+        if ((isPublic !== undefined && typeof isPublic !== 'boolean') ||
+            (publicRole !== undefined && publicRole !== 'viewer' && publicRole !== 'editor')) {
+            return NextResponse.json({ error: 'Invalid share settings' }, { status: 400 });
+        }
 
         // Check ownership
-        const board = await prisma.board.findUnique({ where: { id } });
+        const board = await prisma.board.findUnique({ where: { id }, select: { authorId: true } });
         if (!board) {
             return NextResponse.json({ error: 'Board not found' }, { status: 404 });
         }
@@ -29,9 +33,10 @@ export async function PATCH(
         const updatedBoard = await prisma.board.update({
             where: { id },
             data: { 
-                isPublic: isPublic !== undefined ? isPublic : board.isPublic,
-                publicRole: publicRole || board.publicRole,
+                ...(isPublic !== undefined ? { isPublic } : {}),
+                ...(publicRole !== undefined ? { publicRole } : {}),
             },
+            select: { id: true, isPublic: true, publicRole: true },
         });
 
         return NextResponse.json(updatedBoard);

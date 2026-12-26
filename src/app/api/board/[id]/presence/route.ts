@@ -1,170 +1,146 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/features/auth/config';
 import { getBoardAccess } from '@/features/board/services/board-access';
+import { listenerCount, publish, subscribe, type BoardEvent } from '@/features/realtime/bus';
+import { handle, HttpError, readJson } from '@/shared/server/http';
 
 export const dynamic = 'force-dynamic';
+// Streams end at this limit on serverless hosts; EventSource reconnects by itself.
+export const maxDuration = 300;
 
-type SSEClient = {
-    userId: string;
-    controller: ReadableStreamDefaultController;
-};
+type Context = { params: Promise<{ id: string }> };
 
-// Global mapping of boardId -> Set of connected SSE clients
-const clientsMap = (globalThis as any).presenceClientsMap || new Map<string, Set<SSEClient>>();
-if (process.env.NODE_ENV !== 'production') {
-    (globalThis as any).presenceClientsMap = clientsMap;
+const DRAWING_TYPES = new Set(['draw-add', 'draw-update-batch', 'draw-remove', 'draw-sync']);
+const PING_MS = 15_000;
+const RECHECK_EVERY = 4; // pings, so revoked viewers are cut off within a minute
+const MAX_LISTENERS_PER_BOARD = 200;
+const MAX_EVENT_BYTES = 500_000;
+
+type Viewer = { key: string; name: string; image: string | null; canRead: boolean; canEdit: boolean; found: boolean };
+
+// Cursor updates arrive several times a second per person. Remembering the access decision for a
+// few seconds avoids repeating the same session and board queries for each of them.
+const ACCESS_TTL_MS = 10_000;
+const accessCache = new Map<string, { viewer: Viewer; expires: number }>();
+
+async function resolveViewer(request: Request, boardId: string, fresh = false): Promise<Viewer> {
+    const clientId = (new URL(request.url).searchParams.get('clientId') ?? '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
+    if (!clientId) throw new HttpError(400, 'Missing clientId');
+    const cookie = request.headers.get('cookie') ?? '';
+    const token = cookie.match(/(?:__Secure-)?next-auth\.session-token=([^;]+)/)?.[1] ?? '';
+    const cacheKey = `${boardId}|${clientId}|${token}`;
+    const cached = accessCache.get(cacheKey);
+    if (!fresh && cached && cached.expires > Date.now()) return cached.viewer;
+
+    const session = await getServerSession(authOptions);
+    const access = await getBoardAccess(boardId, session?.user ?? null);
+    const viewer: Viewer = {
+        // Bound to the account, so nobody can send updates under someone else's identity.
+        key: `${session?.user?.id ?? 'guest'}:${clientId}`,
+        name: session?.user?.name || 'Guest',
+        image: session?.user?.image ?? null,
+        found: Boolean(access.board),
+        canRead: access.capabilities.canRead,
+        canEdit: access.capabilities.canEdit,
+    };
+    if (accessCache.size > 5000) accessCache.clear();
+    accessCache.set(cacheKey, { viewer, expires: Date.now() + ACCESS_TTL_MS });
+    return viewer;
 }
 
-const DRAWING_MUTATION_TYPES = new Set([
-    'draw-add',
-    'draw-update',
-    'draw-update-batch',
-    'draw-remove',
-]);
+function assertCanRead(viewer: Viewer) {
+    if (!viewer.found) throw new HttpError(404, 'Board not found');
+    if (!viewer.canRead) throw new HttpError(403, 'Forbidden');
+}
 
-// GET /api/board/[id]/presence — Establish Server-Sent Events stream
-export async function GET(
-    request: Request,
-    { params }: { params: Promise<{ id: string }> }
-) {
+export const GET = handle('presence.stream', async (request: Request, { params }: Context) => {
     const { id: boardId } = await params;
-    const session = await getServerSession(authOptions);
+    const viewer = await resolveViewer(request, boardId, true);
+    assertCanRead(viewer);
+    const user = (await getServerSession(authOptions))?.user ?? null;
+    if (listenerCount(boardId) >= MAX_LISTENERS_PER_BOARD) throw new HttpError(503, 'This board is full right now');
 
-    const access = await getBoardAccess(boardId, session?.user || null);
-    if (!access.board) {
-        return NextResponse.json({ error: 'Board not found' }, { status: 404 });
-    }
-
-    if (!access.capabilities.canRead) {
-        if (!session?.user?.id) {
-            return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-        }
-        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
-
-    const { searchParams } = new URL(request.url);
-    const guestId = searchParams.get('guestId');
-
-    // Canonical identity: session userId has highest priority, otherwise sanitize guest ID
-    const sanitizedGuestId = guestId ? guestId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) : null;
-    const userId = session?.user?.id || (sanitizedGuestId ? `guest-${sanitizedGuestId}` : `anon-${Math.random().toString(36).substring(2, 9)}`);
-
+    const encoder = new TextEncoder();
+    let cleanup = () => {};
     const stream = new ReadableStream({
-        start(controller) {
-            const client: SSEClient = { userId, controller };
-
-            if (!clientsMap.has(boardId)) {
-                clientsMap.set(boardId, new Set());
-            }
-            clientsMap.get(boardId)!.add(client);
-
-            // Periodically ping to keep connection alive
-            const pingInterval = setInterval(() => {
+        async start(controller) {
+            let closed = false;
+            const send = (text: string) => {
+                if (closed) return;
                 try {
-                    controller.enqueue(new TextEncoder().encode(': ping\n\n'));
-                } catch (_err) {
-                    clearInterval(pingInterval);
+                    controller.enqueue(encoder.encode(text));
+                } catch {
+                    cleanup();
                 }
-            }, 15000);
-
-            // Clean up when client disconnects
-            request.signal.addEventListener('abort', () => {
-                clearInterval(pingInterval);
-                const clients = clientsMap.get(boardId);
-                if (clients) {
-                    clients.delete(client);
-                    
-                    // Broadcast disconnection to other users
-                    const disconnectPayload = JSON.stringify({ userId, disconnected: true });
-                    const encoder = new TextEncoder();
-                    clients.forEach((otherClient: SSEClient) => {
-                        if (otherClient.userId !== userId) {
-                            try {
-                                otherClient.controller.enqueue(encoder.encode(`data: ${disconnectPayload}\n\n`));
-                            } catch (_e) {
-                                // Broken pipe
-                            }
-                        }
-                    });
-
-                    if (clients.size === 0) {
-                        clientsMap.delete(boardId);
+            };
+            const unsubscribe = await subscribe(boardId, (event: BoardEvent) => {
+                if (event.userId !== viewer.key) send(`data: ${JSON.stringify(event)}\n\n`);
+            });
+            let pings = 0;
+            const timer = setInterval(async () => {
+                send(': ping\n\n');
+                if (++pings % RECHECK_EVERY === 0) {
+                    try {
+                        if (!(await getBoardAccess(boardId, user)).capabilities.canRead) cleanup();
+                    } catch {
+                        // Keep the stream through a brief database problem.
                     }
                 }
-            });
-        }
+            }, PING_MS);
+            cleanup = () => {
+                if (closed) return;
+                closed = true;
+                clearInterval(timer);
+                unsubscribe();
+                void publish(boardId, { type: 'leave', userId: viewer.key });
+                try {
+                    controller.close();
+                } catch {
+                    // Already closed by the client.
+                }
+            };
+            request.signal.addEventListener('abort', () => cleanup());
+            if (request.signal.aborted) return cleanup();
+            send('retry: 3000\n\n');
+            void publish(boardId, { type: 'join', userId: viewer.key, name: viewer.name, image: viewer.image });
+        },
+        cancel() {
+            cleanup();
+        },
     });
 
     return new Response(stream, {
         headers: {
             'Content-Type': 'text/event-stream',
             'Cache-Control': 'no-cache, no-transform',
-            'Connection': 'keep-alive',
+            Connection: 'keep-alive',
+            'X-Accel-Buffering': 'no',
         },
     });
-}
+});
 
-// POST /api/board/[id]/presence — Broadcast cursor/drawing updates to other users
-export async function POST(
-    request: Request,
-    { params }: { params: Promise<{ id: string }> }
-) {
+export const POST = handle('presence.send', async (request: Request, { params }: Context) => {
     const { id: boardId } = await params;
-    const session = await getServerSession(authOptions);
+    const viewer = await resolveViewer(request, boardId);
+    assertCanRead(viewer);
+    const body = await readJson(request, MAX_EVENT_BYTES);
 
-    const access = await getBoardAccess(boardId, session?.user || null);
-    if (!access.board) {
-        return NextResponse.json({ error: 'Board not found' }, { status: 404 });
+    let event: BoardEvent;
+    if (body.type === undefined || body.type === 'cursor') {
+        event = {
+            type: 'cursor',
+            x: Number(body.x) || 0,
+            y: Number(body.y) || 0,
+            hasCursor: body.hasCursor !== false,
+            text: typeof body.text === 'string' ? body.text.slice(0, 200) : '',
+        };
+    } else if (typeof body.type === 'string' && DRAWING_TYPES.has(body.type)) {
+        if (!viewer.canEdit) throw new HttpError(403, 'Viewers cannot change the board');
+        event = body;
+    } else {
+        throw new HttpError(400, 'Unknown event');
     }
-
-    if (!access.capabilities.canRead) {
-        if (!session?.user?.id) {
-            return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-        }
-        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
-
-    const body = await request.json();
-
-    // Reject oversized payloads
-    if (JSON.stringify(body).length > 500000) {
-        return NextResponse.json({ error: 'Payload too large' }, { status: 413 });
-    }
-
-    // Gate drawing mutations behind canEdit capability
-    if (body.type && DRAWING_MUTATION_TYPES.has(body.type)) {
-        if (!access.capabilities.canEdit) {
-            return NextResponse.json({ error: 'Forbidden: Viewers cannot broadcast drawing mutations' }, { status: 403 });
-        }
-    }
-
-    const { searchParams } = new URL(request.url);
-    const guestId = searchParams.get('guestId');
-    const sanitizedGuestId = guestId ? guestId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) : null;
-    const userId = session?.user?.id || (sanitizedGuestId ? `guest-${sanitizedGuestId}` : `anon-${Math.random().toString(36).substring(2, 9)}`);
-
-    const clients = clientsMap.get(boardId);
-    if (clients) {
-        // Enforce server-determined userId (cannot be spoofed by request body)
-        const payload = JSON.stringify({
-            ...body,
-            userId,
-        });
-
-        const encoder = new TextEncoder();
-        clients.forEach((client: SSEClient) => {
-            // Do not broadcast back to self
-            if (client.userId !== userId) {
-                try {
-                    client.controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
-                } catch (_err) {
-                    clients.delete(client);
-                }
-            }
-        });
-    }
-
+    await publish(boardId, { ...event, userId: viewer.key, name: viewer.name, image: viewer.image });
     return NextResponse.json({ success: true });
-}
+});

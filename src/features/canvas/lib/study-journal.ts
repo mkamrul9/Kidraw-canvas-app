@@ -1,8 +1,10 @@
+import { mergeStudySnapshots, type Choice, type MergeIssue } from './study-merge';
 import type { Layer } from '@/features/canvas/types';
 
 export type StudySnapshot = { layers: Layer[]; backgroundColor: string };
 export type StudyStatus = 'opening' | 'pending' | 'local' | 'synced' | 'conflict' | 'error';
-type Entry = { operation: string; baseVersion: number; snapshot: StudySnapshot; synced: boolean };
+type Entry = { operation: string; baseVersion: number; snapshot: StudySnapshot; synced: boolean; baseSnapshot?: StudySnapshot };
+export type ConflictReview = { operation: string; version: number; local: StudySnapshot; cloud: StudySnapshot; base?: StudySnapshot; issues: MergeIssue[] };
 
 function openJournal(): Promise<IDBDatabase> {
     return new Promise((resolve, reject) => {
@@ -37,6 +39,7 @@ function writeJournal(db: IDBDatabase, boardId: string, entry: Entry | null): Pr
 export class StudyJournal {
     private db!: IDBDatabase;
     private version = 0;
+    private baseSnapshot: StudySnapshot | undefined;
     private latest: Entry | null = null;
     private saving = false;
     private blocked = false;
@@ -72,6 +75,7 @@ export class StudyJournal {
             if (!local) throw error;
             this.latest = local.synced ? null : local;
             this.version = local.baseVersion;
+            this.baseSnapshot = local.synced ? structuredClone(local.snapshot) : local.baseSnapshot;
             this.committedOperation = local.operation;
             this.report('local');
             return local.snapshot;
@@ -79,6 +83,7 @@ export class StudyJournal {
         if (!response.ok) throw new Error('Study board unavailable');
         const remote = await response.json() as { version: number; operation: string | null; snapshot: StudySnapshot };
         this.version = remote.version;
+        this.baseSnapshot = structuredClone(remote.snapshot);
         if (!local) {
             await writeJournal(this.db, this.boardId, { operation: remote.operation ?? '', baseVersion: remote.version,
                 snapshot: remote.snapshot, synced: true });
@@ -92,6 +97,7 @@ export class StudyJournal {
             return remote.snapshot;
         }
         this.latest = local;
+        this.baseSnapshot = local.baseSnapshot ?? (local.baseVersion === remote.version ? remote.snapshot : undefined);
         this.committedOperation = local.operation;
         if (local.baseVersion !== remote.version) {
             this.blocked = true;
@@ -106,13 +112,13 @@ export class StudyJournal {
     save(snapshot: StudySnapshot): void {
         if (this.closed) return;
         const entry: Entry = { operation: crypto.randomUUID(), baseVersion: this.blocked && this.latest ? this.latest.baseVersion : this.version,
-            snapshot: structuredClone(snapshot), synced: false };
+            snapshot: structuredClone(snapshot), synced: false, baseSnapshot: this.blocked ? this.latest?.baseSnapshot : this.baseSnapshot };
         this.latest = entry;
         this.report('pending');
         this.writes = this.writes.then(async () => {
             // A newer edit subsumes this complete snapshot.
             if (this.latest !== entry) return;
-            if (!this.blocked) entry.baseVersion = this.version;
+            if (!this.blocked) { entry.baseVersion = this.version; entry.baseSnapshot = this.baseSnapshot; }
             await writeJournal(this.db, this.boardId, entry);
             this.committedOperation = entry.operation;
             if (this.latest === entry) this.report(this.blocked ? 'conflict' : 'local');
@@ -142,6 +148,7 @@ export class StudyJournal {
                     this.blocked = true; this.report('error'); break;
                 }
                 this.version = receipt.version;
+                this.baseSnapshot = structuredClone(entry.snapshot);
                 this.writes = this.writes.then(async () => {
                     if (this.latest === entry) {
                         await writeJournal(this.db, this.boardId, { ...entry, baseVersion: this.version, synced: true });
@@ -149,6 +156,7 @@ export class StudyJournal {
                     } else if (this.latest) {
                         const pending = this.latest;
                         pending.baseVersion = this.version;
+                        pending.baseSnapshot = this.baseSnapshot;
                         await writeJournal(this.db, this.boardId, pending);
                         this.committedOperation = pending.operation;
                         this.report(this.latest === pending ? 'local' : 'pending');
@@ -161,6 +169,39 @@ export class StudyJournal {
         } finally {
             this.saving = false;
         }
+    }
+
+    async reviewConflict(): Promise<ConflictReview> {
+        await this.writes;
+        if (!this.blocked || !this.latest || this.closed) throw new Error('No conflict to review');
+        const entry = this.latest;
+        const response = await fetch(`/api/board/${this.boardId}/journal`, { cache: 'no-store' });
+        if (!response.ok) throw new Error('Could not read the cloud board');
+        const remote = await response.json() as { version: number; snapshot: StudySnapshot };
+        if (this.latest !== entry || this.closed) throw new Error('Board changed. Open the review again.');
+        const merge = mergeStudySnapshots(entry.baseSnapshot, entry.snapshot, remote.snapshot);
+        return { operation: entry.operation, version: remote.version, local: structuredClone(entry.snapshot),
+            cloud: remote.snapshot, base: entry.baseSnapshot, issues: merge.issues };
+    }
+
+    async resolveConflict(review: ConflictReview, choices: Record<string, Choice>): Promise<StudySnapshot> {
+        await this.writes;
+        if (!this.blocked || this.closed || this.latest?.operation !== review.operation) {
+            throw new Error('Local board changed. Open the review again.');
+        }
+        const merged = mergeStudySnapshots(review.base, review.local, review.cloud, choices);
+        if (merged.issues.some(issue => !choices[issue.key])) throw new Error('Choose a version for every conflict.');
+        const response = await fetch(`/api/board/${this.boardId}/journal`, { cache: 'no-store' });
+        if (!response.ok) throw new Error('Could not read the cloud board');
+        const remote = await response.json() as { version: number; snapshot: StudySnapshot };
+        if (remote.version !== review.version || this.latest?.operation !== review.operation || this.closed) {
+            throw new Error('Board changed. Open the review again.');
+        }
+        this.version = remote.version;
+        this.baseSnapshot = structuredClone(remote.snapshot);
+        this.blocked = false;
+        this.save(merged.snapshot);
+        return merged.snapshot;
     }
 
     close(): void {

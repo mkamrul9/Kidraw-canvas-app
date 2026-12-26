@@ -39,24 +39,24 @@ export default function ImportMermaidModal({ isOpen, onClose }: ImportMermaidMod
 
     return (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-sm animate-in fade-in duration-200">
-            <div className="bg-zinc-950 border border-white/10 w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden flex flex-col">
-                <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between bg-zinc-900/50">
+            <div className="bg-popover border border-border w-full max-w-2xl rounded-2xl shadow-lg overflow-hidden flex flex-col">
+                <div className="px-6 py-4 border-b border-border flex items-center justify-between bg-muted">
                     <div className="flex items-center gap-3">
-                        <div className="p-2 bg-violet-500/20 rounded-lg">
-                            <Code2 className="w-5 h-5 text-violet-400" />
+                        <div className="p-2 bg-primary/10 rounded-lg">
+                            <Code2 className="w-5 h-5 text-primary" />
                         </div>
-                        <h2 className="text-lg font-bold text-white">Import Mermaid.js</h2>
+                        <h2 className="text-lg font-bold text-foreground">Import Mermaid.js</h2>
                     </div>
                     <button
                         onClick={onClose}
-                        className="p-2 hover:bg-white/5 rounded-lg text-slate-400 hover:text-white transition-colors"
+                        className="p-2 hover:bg-accent rounded-lg text-muted-foreground hover:text-foreground transition-colors"
                     >
                         <X className="w-5 h-5" />
                     </button>
                 </div>
 
                 <div className="p-6 flex flex-col gap-4">
-                    <p className="text-sm text-slate-400">
+                    <p className="text-sm text-muted-foreground">
                         Paste your Mermaid flowchart code below. We currently support basic <code>graph TD</code> and <code>graph LR</code> layouts with standard nodes and connections.
                     </p>
                     
@@ -64,7 +64,7 @@ export default function ImportMermaidModal({ isOpen, onClose }: ImportMermaidMod
                         value={code}
                         onChange={(e) => setCode(e.target.value)}
                         placeholder="graph TD..."
-                        className="w-full h-64 bg-zinc-900 border border-white/10 rounded-xl p-4 text-sm text-emerald-400 font-mono focus:outline-none focus:border-violet-500/50 focus:ring-1 focus:ring-violet-500/50 resize-none whitespace-pre"
+                        className="w-full h-64 bg-muted border border-border rounded-xl p-4 text-sm text-foreground font-mono focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary resize-none whitespace-pre"
                         spellCheck={false}
                     />
 
@@ -75,16 +75,16 @@ export default function ImportMermaidModal({ isOpen, onClose }: ImportMermaidMod
                     )}
                 </div>
 
-                <div className="px-6 py-4 bg-zinc-900/50 border-t border-white/10 flex justify-end gap-3">
+                <div className="px-6 py-4 bg-muted border-t border-border flex justify-end gap-3">
                     <button
                         onClick={onClose}
-                        className="px-4 py-2 text-sm font-semibold text-white bg-white/5 hover:bg-white/10 rounded-lg transition-colors"
+                        className="px-4 py-2 text-sm font-semibold text-foreground bg-accent hover:bg-accent rounded-lg transition-colors"
                     >
                         Cancel
                     </button>
                     <button
                         onClick={handleImport}
-                        className="px-4 py-2 text-sm font-semibold text-white bg-violet-600 hover:bg-violet-500 active:scale-95 rounded-lg transition-all"
+                        className="px-4 py-2 text-sm font-semibold text-primary-foreground bg-primary hover:bg-primary/90 active:scale-95 rounded-lg transition-all"
                     >
                         Generate Diagram
                     </button>

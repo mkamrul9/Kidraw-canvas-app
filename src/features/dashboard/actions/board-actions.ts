@@ -5,19 +5,20 @@ import { authOptions } from '@/features/auth/config';
 import prisma from '@/shared/lib/prisma';
 import { v4 as uuidv4 } from 'uuid';
 import { redirect } from 'next/navigation';
-import { Layer } from '@/features/canvas/types';
+import { isRateLimited } from '@/shared/server/rate-limit';
 
 /**
  * Server action to create a new board.
  * Extracted from page.tsx to separate server-side logic from UI.
  */
-export async function createNewBoard(formData: FormData) {
+export async function createNewBoard(formData: FormData): Promise<{ error: string } | undefined> {
     const currentSession = await getServerSession(authOptions);
-    if (!currentSession?.user?.id) return;
+    if (!currentSession?.user?.id) return { error: 'Please sign in again.' };
+    if (await isRateLimited(`create:${currentSession.user.id}`, 60, 3600)) return { error: 'You are creating boards too fast. Please wait a while.' };
 
-    const title = (formData.get('title') as string) || 'Untitled Whiteboard';
-    const description = formData.get('description') as string;
-    const template = (formData.get('template') as string) || 'blank';
+    const title = String(formData.get('title') ?? '').trim().slice(0, 200) || 'Untitled board';
+    const description = String(formData.get('description') ?? '').trim().slice(0, 2000) || null;
+    const template = String(formData.get('template') ?? 'blank');
     const newId = uuidv4();
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

@@ -8,7 +8,10 @@ export type PresenceUser = {
     image: string | null;
     color: string;
     text: string;
+    /** False until this person has moved their pointer over the board. */
+    hasCursor: boolean;
     lastActive: number;
+    lastMoved: number;
 };
 
 type PresenceStore = {
@@ -16,6 +19,7 @@ type PresenceStore = {
     updatePresence: (userId: string, data: Partial<PresenceUser>) => void;
     removePresence: (userId: string) => void;
     clearPresence: () => void;
+    pruneInactive: (maxAgeMs: number) => void;
 };
 
 // Selection of sleek, high-visibility Figma-style cursor colors
@@ -59,7 +63,10 @@ export const usePresenceStore = create<PresenceStore>((set) => ({
                         image: data.image !== undefined ? data.image : current?.image || null,
                         color,
                         text: data.text !== undefined ? data.text : current?.text || '',
+                        hasCursor: data.hasCursor ?? current?.hasCursor ?? false,
                         lastActive: Date.now(),
+                        lastMoved: data.x !== undefined && (data.x !== current?.x || data.y !== current?.y || data.text !== current?.text)
+                            ? Date.now() : current?.lastMoved ?? 0,
                     },
                 },
             };
@@ -73,4 +80,9 @@ export const usePresenceStore = create<PresenceStore>((set) => ({
         }),
 
     clearPresence: () => set({ others: {} }),
+
+    pruneInactive: (maxAgeMs) =>
+        set((state) => ({
+            others: Object.fromEntries(Object.entries(state.others).filter(([, user]) => Date.now() - user.lastActive < maxAgeMs)),
+        })),
 }));

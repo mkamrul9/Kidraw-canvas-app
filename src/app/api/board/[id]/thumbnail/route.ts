@@ -3,44 +3,39 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/features/auth/config';
 import prisma from '@/shared/lib/prisma';
 import { getBoardAccess } from '@/features/board/services/board-access';
+import { isThumbnail } from '@/features/board/services/board-content';
+import { HttpError, handle, readJson, requireUser } from '@/shared/server/http';
 
 export const dynamic = 'force-dynamic';
 
-export async function PATCH(request: Request, props: { params: Promise<{ id: string }> }) {
-    try {
-        const { id } = await props.params;
-        const session = await getServerSession(authOptions);
-        
-        if (!session?.user?.id) {
-            return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-        }
+type Context = { params: Promise<{ id: string }> };
 
-        const body = await request.json();
-        const { thumbnail } = body;
+// Serves the preview as a real image so library pages stay small and browsers can cache it.
+export const GET = handle('thumbnail.get', async (_request: Request, { params }: Context) => {
+    const session = await getServerSession(authOptions);
+    const { id } = await params;
+    const access = await getBoardAccess(id, session?.user || null, undefined, { includeDeleted: true });
+    if (!access.board || !access.capabilities.canRead) throw new HttpError(404, 'Not found');
+    const board = await prisma.board.findUnique({ where: { id }, select: { thumbnail: true } });
+    const match = board?.thumbnail?.match(/^data:(image\/(?:png|jpeg|webp));base64,(.+)$/);
+    if (!match) throw new HttpError(404, 'Not found');
+    return new Response(Buffer.from(match[2], 'base64'), {
+        headers: {
+            'Content-Type': match[1],
+            'Cache-Control': 'private, max-age=86400',
+            'X-Content-Type-Options': 'nosniff',
+        },
+    });
+});
 
-        if (!thumbnail) {
-            return NextResponse.json({ error: 'Thumbnail data is required' }, { status: 400 });
-        }
-
-        const access = await getBoardAccess(id, session.user);
-
-        if (!access.board) {
-            return NextResponse.json({ error: 'Board not found' }, { status: 404 });
-        }
-
-        // Must have canEdit capability (owner or editor)
-        if (!access.capabilities.canEdit) {
-            return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-        }
-
-        await prisma.board.update({
-            where: { id },
-            data: { thumbnail }
-        });
-
-        return NextResponse.json({ success: true });
-    } catch (error) {
-        console.error('Failed to update board thumbnail:', error);
-        return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
-    }
-}
+export const PATCH = handle('thumbnail.save', async (request: Request, { params }: Context) => {
+    const user = await requireUser();
+    const { id } = await params;
+    const { thumbnail } = await readJson(request, 700_000);
+    if (!isThumbnail(thumbnail)) throw new HttpError(400, 'Invalid thumbnail');
+    const access = await getBoardAccess(id, user);
+    if (!access.board) throw new HttpError(404, 'Board not found');
+    if (!access.capabilities.canEdit) throw new HttpError(403, 'Forbidden');
+    await prisma.board.update({ where: { id }, data: { thumbnail } });
+    return NextResponse.json({ success: true });
+});

@@ -3,6 +3,9 @@ import prisma from "@/shared/lib/prisma";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/features/auth/config";
 import { getBoardAccess } from "@/features/board/services/board-access";
+import { cleanLayers } from "@/features/board/services/board-content";
+import { rateLimit } from "@/shared/server/rate-limit";
+import type { Prisma } from "@prisma/client";
 
 export const dynamic = 'force-dynamic';
 
@@ -68,17 +71,21 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
             return NextResponse.json({ error: "Forbidden: Insufficient permissions to create snapshot" }, { status: 403 });
         }
         
-        const { name, layers } = await req.json();
+        const limited = await rateLimit(`snapshot:${session.user.id}`, 20, 60);
+        if (limited) return limited;
 
-        if (!layers || !Array.isArray(layers)) {
+        const { name, layers: rawLayers } = await req.json();
+        const layers = cleanLayers(rawLayers);
+
+        if (!layers) {
             return NextResponse.json({ error: "Missing or invalid layers data" }, { status: 400 });
         }
 
         const snapshot = await prisma.boardSnapshot.create({
             data: {
                 boardId,
-                name: (typeof name === 'string' && name.trim()) ? name.trim() : "Manual Snapshot",
-                layers: layers,
+                name: (typeof name === 'string' && name.trim()) ? name.trim().slice(0, 200) : "Manual Snapshot",
+                layers: layers as Prisma.InputJsonValue,
                 authorId: session.user.id,
             },
             include: {

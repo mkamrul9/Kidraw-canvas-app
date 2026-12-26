@@ -53,15 +53,15 @@ const CanvasSearch = () => {
     if (!isSearchOpen) return null;
 
     return (
-        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-[200] bg-[#0B0F19]/95 backdrop-blur-md border border-slate-700/50 rounded-xl shadow-2xl flex items-center p-2 w-[320px] transition-all">
-            <Search className="w-4 h-4 text-violet-400 ml-2 mr-2 shrink-0" />
+        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-[200] bg-popover border border-border rounded-xl shadow-lg flex items-center p-2 w-[320px] transition-all">
+            <Search className="w-4 h-4 text-primary ml-2 mr-2 shrink-0" />
             <input
                 ref={inputRef}
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Find text on canvas..."
-                className="bg-transparent border-none outline-none text-slate-200 text-sm flex-1 placeholder:text-slate-500 w-full"
+                className="bg-transparent border-none outline-none text-foreground text-sm flex-1 placeholder:text-muted-foreground w-full"
                 onKeyDown={(e) => {
                     // Prevent canvas tools from triggering
                     e.stopPropagation();
@@ -76,28 +76,28 @@ const CanvasSearch = () => {
                 }}
             />
             {query && (
-                <span className="text-xs font-mono text-slate-400 mr-2 shrink-0">
+                <span className="text-xs font-mono text-muted-foreground mr-2 shrink-0">
                     {matches.length > 0 ? `${currentIndex + 1}/${matches.length}` : '0/0'}
                 </span>
             )}
-            <div className="flex items-center gap-1 shrink-0 border-l border-slate-700 pl-2 ml-1">
+            <div className="flex items-center gap-1 shrink-0 border-l border-border pl-2 ml-1">
                 <button
                     onClick={() => setCurrentIndex((prev) => (prev > 0 ? prev - 1 : matches.length - 1))}
                     disabled={matches.length === 0}
-                    className="p-1.5 hover:bg-slate-800 rounded-md disabled:opacity-30 text-slate-300 transition-colors"
+                    className="p-1.5 hover:bg-accent rounded-md disabled:opacity-30 text-foreground transition-colors"
                 >
                     <ChevronUp className="w-4 h-4" />
                 </button>
                 <button
                     onClick={() => setCurrentIndex((prev) => (prev < matches.length - 1 ? prev + 1 : 0))}
                     disabled={matches.length === 0}
-                    className="p-1.5 hover:bg-slate-800 rounded-md disabled:opacity-30 text-slate-300 transition-colors"
+                    className="p-1.5 hover:bg-accent rounded-md disabled:opacity-30 text-foreground transition-colors"
                 >
                     <ChevronDown className="w-4 h-4" />
                 </button>
                 <button
                     onClick={() => setIsSearchOpen(false)}
-                    className="p-1.5 hover:bg-red-500/20 hover:text-red-400 rounded-md ml-1 text-slate-400 transition-colors"
+                    className="p-1.5 hover:bg-red-500/20 hover:text-red-400 rounded-md ml-1 text-muted-foreground transition-colors"
                 >
                     <X className="w-4 h-4" />
                 </button>

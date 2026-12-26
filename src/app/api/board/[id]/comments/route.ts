@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { publish } from '@/features/realtime/bus';
+import { rateLimit } from '@/shared/server/rate-limit';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/features/auth/config';
 import prisma from '@/shared/lib/prisma';
@@ -71,10 +73,13 @@ export async function POST(
             return NextResponse.json({ error: 'Forbidden: Insufficient permissions to comment' }, { status: 403 });
         }
 
+        const limited = await rateLimit(`comment:${session.user.id}`, 30, 60);
+        if (limited) return limited;
+
         const body = await request.json();
         const { content, x, y, elementId } = body;
 
-        if (!content || typeof x !== 'number' || typeof y !== 'number') {
+        if (typeof content !== 'string' || !content.trim() || content.length > 5000 || typeof x !== 'number' || typeof y !== 'number') {
             return NextResponse.json({ error: 'Missing required fields: content, x, y' }, { status: 400 });
         }
 
@@ -98,18 +103,7 @@ export async function POST(
         });
 
         // Broadcast comment via SSE to active clients on this board
-        const clients = (globalThis as any).presenceClientsMap?.get(id);
-        if (clients) {
-            const payload = JSON.stringify({ type: 'comment-update', payload: comment });
-            const encoder = new TextEncoder();
-            clients.forEach((client: any) => {
-                try {
-                    client.controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
-                } catch (_e) {
-                    // Ignore broken pipes
-                }
-            });
-        }
+        await publish(id, { type: 'comment-update' });
 
         return NextResponse.json(comment);
     } catch (error) {

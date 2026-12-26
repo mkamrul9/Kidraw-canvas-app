@@ -92,7 +92,7 @@ export async function renderPDFPages(
 
         if (context) {
             await page.render({ canvasContext: context, viewport }).promise;
-            pagesDataUrls.push(canvas.toDataURL('image/png'));
+            pagesDataUrls.push(canvas.toDataURL('image/jpeg', 0.82));
         }
 
         // Rendering progress maps from 40% to 100%
@@ -105,4 +105,25 @@ export async function renderPDFPages(
         width: targetWidth,
         height: targetHeight,
     };
+}
+
+/** Renders one page after another as a JPEG of the given width, so long PDFs do not fill the memory. */
+export async function forEachPDFPage(file: File, width: number, onPage: (image: string, page: number, total: number) => Promise<void>): Promise<void> {
+    const pdfjsLib = await loadPDFJS();
+    if (!pdfjsLib) throw new Error('PDF.js could not be loaded.');
+    const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false, useSystemFonts: false }).promise;
+    try {
+        for (let number = 1; number <= pdf.numPages; number++) {
+            const page = await pdf.getPage(number);
+            const viewport = page.getViewport({ scale: width / page.getViewport({ scale: 1 }).width });
+            const canvas = document.createElement('canvas');
+            canvas.width = viewport.width;
+            canvas.height = viewport.height;
+            await page.render({ canvasContext: canvas.getContext('2d')!, viewport }).promise;
+            await onPage(canvas.toDataURL('image/jpeg', 0.8), number, pdf.numPages);
+            canvas.width = 0;
+        }
+    } finally {
+        await pdf.destroy();
+    }
 }

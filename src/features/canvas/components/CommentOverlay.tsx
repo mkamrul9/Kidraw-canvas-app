@@ -97,17 +97,17 @@ function CommentPin({ comment, zoom, camera }: CommentPinProps) {
                 className={`relative flex items-center justify-center w-8 h-8 rounded-full shadow-lg transition-all duration-200 hover:scale-110 active:scale-95 ${
                     comment.resolved
                         ? 'bg-emerald-600 border-2 border-emerald-400'
-                        : 'bg-violet-600 border-2 border-violet-400'
+                        : 'bg-primary border-2 border-primary'
                 } ${isActive ? 'scale-110 ring-4 ring-violet-400/30' : ''}`}
             >
                 {comment.resolved ? (
-                    <Check className="w-4 h-4 text-white" />
+                    <Check className="w-4 h-4 text-foreground" />
                 ) : (
-                    <MessageCircle className="w-4 h-4 text-white" />
+                    <MessageCircle className="w-4 h-4 text-foreground" />
                 )}
                 {/* Ping animation for unresolved */}
                 {!comment.resolved && !isActive && (
-                    <span className="absolute inset-0 rounded-full bg-violet-500 animate-ping opacity-30" />
+                    <span className="absolute inset-0 rounded-full bg-primary animate-ping opacity-30" />
                 )}
                 {/* Reply count badge */}
                 {comment.replies.length > 0 && (
@@ -119,19 +119,19 @@ function CommentPin({ comment, zoom, camera }: CommentPinProps) {
 
             {/* Hover tooltip (when not active) */}
             {!isActive && (
-                <div className="absolute left-1/2 -translate-x-1/2 bottom-full mb-2 w-48 bg-zinc-950/95 backdrop-blur-xl border border-white/10 rounded-xl p-2.5 shadow-2xl opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 scale-95 group-hover:scale-100">
+                <div className="absolute left-1/2 -translate-x-1/2 bottom-full mb-2 w-48 bg-popover border border-border rounded-xl p-2.5 shadow-lg opacity-0 group-hover:opacity-100 pointer-events-none transition-all duration-200 scale-95 group-hover:scale-100">
                     <div className="flex items-center gap-1.5 mb-1">
                         {comment.author.image ? (
                             <img src={comment.author.image} alt="" className="w-4 h-4 rounded-full" />
                         ) : (
-                            <div className="w-4 h-4 rounded-full bg-violet-500 flex items-center justify-center text-[8px] text-white font-bold">
+                            <div className="w-4 h-4 rounded-full bg-primary flex items-center justify-center text-[8px] text-primary-foreground font-bold">
                                 {(comment.author.name || 'U')[0]}
                             </div>
                         )}
-                        <span className="text-[10px] font-bold text-white truncate">{comment.author.name || 'User'}</span>
-                        <span className="text-[9px] text-slate-500 ml-auto">{timeAgo(comment.createdAt)}</span>
+                        <span className="text-[10px] font-bold text-foreground truncate">{comment.author.name || 'User'}</span>
+                        <span className="text-[9px] text-muted-foreground ml-auto">{timeAgo(comment.createdAt)}</span>
                     </div>
-                    <p className="text-[11px] text-slate-300 line-clamp-2 leading-snug">{comment.content}</p>
+                    <p className="text-[11px] text-foreground line-clamp-2 leading-snug">{comment.content}</p>
                 </div>
             )}
 
@@ -139,18 +139,18 @@ function CommentPin({ comment, zoom, camera }: CommentPinProps) {
             {isActive && (
                 <div
                     ref={popoverRef}
-                    className="absolute left-1/2 -translate-x-1/2 bottom-full mb-3 w-72 bg-zinc-950/95 backdrop-blur-2xl border border-white/10 rounded-2xl shadow-2xl overflow-hidden animate-cursor-chat-pop"
+                    className="absolute left-1/2 -translate-x-1/2 bottom-full mb-3 w-72 bg-popover border border-border rounded-2xl shadow-lg overflow-hidden animate-cursor-chat-pop"
                     onClick={(e) => e.stopPropagation()}
                 >
                     {/* Thread Header */}
-                    <div className="px-3 pt-3 pb-2 border-b border-white/5 flex items-center justify-between">
-                        <span className="text-xs font-extrabold text-white uppercase tracking-wider">Thread</span>
+                    <div className="px-3 pt-3 pb-2 border-b border-border flex items-center justify-between">
+                        <span className="text-xs font-semibold text-foreground">Thread</span>
                         <button
                             onClick={() => toggleResolved(comment.id, !comment.resolved)}
                             className={`text-[10px] font-bold px-2 py-0.5 rounded-lg transition-all ${
                                 comment.resolved
                                     ? 'bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600/30'
-                                    : 'bg-slate-800 text-slate-400 hover:bg-slate-700 hover:text-white'
+                                    : 'bg-muted text-muted-foreground hover:bg-muted-foreground/40 hover:text-foreground'
                             }`}
                         >
                             {comment.resolved ? '✓ Resolved' : 'Resolve'}
@@ -164,22 +164,22 @@ function CommentPin({ comment, zoom, camera }: CommentPinProps) {
                             {comment.author.image ? (
                                 <img src={comment.author.image} alt="" className="w-5 h-5 rounded-full shrink-0 mt-0.5" />
                             ) : (
-                                <div className="w-5 h-5 rounded-full bg-violet-500 shrink-0 mt-0.5 flex items-center justify-center text-[9px] text-white font-bold">
+                                <div className="w-5 h-5 rounded-full bg-primary shrink-0 mt-0.5 flex items-center justify-center text-[9px] text-primary-foreground font-bold">
                                     {(comment.author.name || 'U')[0]}
                                 </div>
                             )}
                             <div className="flex-1 min-w-0">
                                 <div className="flex items-center gap-1.5">
-                                    <span className="text-[11px] font-bold text-white">{comment.author.name || 'User'}</span>
-                                    <span className="text-[9px] text-slate-500">{timeAgo(comment.createdAt)}</span>
+                                    <span className="text-[11px] font-bold text-foreground">{comment.author.name || 'User'}</span>
+                                    <span className="text-[9px] text-muted-foreground">{timeAgo(comment.createdAt)}</span>
                                 </div>
-                                <p className="text-[12px] text-slate-300 leading-relaxed mt-0.5 break-words">{comment.content}</p>
+                                <p className="text-[12px] text-foreground leading-relaxed mt-0.5 break-words">{comment.content}</p>
                             </div>
                         </div>
 
                         {/* Replies */}
                         {comment.replies.map((reply) => (
-                            <div key={reply.id} className="flex gap-2 pl-2 border-l-2 border-violet-500/20">
+                            <div key={reply.id} className="flex gap-2 pl-2 border-l-2 border-primary">
                                 {reply.author.image ? (
                                     <img src={reply.author.image} alt="" className="w-4 h-4 rounded-full shrink-0 mt-0.5" />
                                 ) : (
@@ -189,17 +189,17 @@ function CommentPin({ comment, zoom, camera }: CommentPinProps) {
                                 )}
                                 <div className="flex-1 min-w-0">
                                     <div className="flex items-center gap-1.5">
-                                        <span className="text-[10px] font-bold text-white">{reply.author.name || 'User'}</span>
-                                        <span className="text-[9px] text-slate-500">{timeAgo(reply.createdAt)}</span>
+                                        <span className="text-[10px] font-bold text-foreground">{reply.author.name || 'User'}</span>
+                                        <span className="text-[9px] text-muted-foreground">{timeAgo(reply.createdAt)}</span>
                                     </div>
-                                    <p className="text-[11px] text-slate-300 leading-relaxed mt-0.5 break-words">{reply.content}</p>
+                                    <p className="text-[11px] text-foreground leading-relaxed mt-0.5 break-words">{reply.content}</p>
                                 </div>
                             </div>
                         ))}
                     </div>
 
                     {/* Reply Input */}
-                    <div className="px-3 py-2 border-t border-white/5 flex items-center gap-2">
+                    <div className="px-3 py-2 border-t border-border flex items-center gap-2">
                         <input
                             ref={replyInputRef}
                             type="text"
@@ -212,12 +212,12 @@ function CommentPin({ comment, zoom, camera }: CommentPinProps) {
                                     handleSubmitReply();
                                 }
                             }}
-                            className="flex-1 bg-slate-950/60 border border-white/10 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-violet-500/50 focus:ring-1 focus:ring-violet-500/30 transition-all font-sans"
+                            className="flex-1 bg-muted border border-border rounded-lg px-3 py-1.5 text-xs text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all font-sans"
                         />
                         <button
                             onClick={handleSubmitReply}
                             disabled={!replyText.trim() || isSubmitting}
-                            className="p-1.5 rounded-lg bg-violet-600 text-white hover:bg-violet-500 disabled:opacity-30 disabled:cursor-not-allowed transition-all active:scale-90"
+                            className="p-1.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-30 disabled:cursor-not-allowed transition-all active:scale-90"
                         >
                             <Send className="w-3.5 h-3.5" />
                         </button>
@@ -263,9 +263,9 @@ function NewCommentInput({ position, onSubmit, onCancel }: NewCommentInputProps)
                 transform: 'translate(-50%, -100%) translateY(-12px)',
             }}
         >
-            <div className="w-64 bg-zinc-950/95 backdrop-blur-2xl border border-white/10 rounded-2xl shadow-2xl overflow-hidden">
-                <div className="px-3 pt-3 pb-2 border-b border-white/5">
-                    <span className="text-xs font-extrabold text-white uppercase tracking-wider">New Comment</span>
+            <div className="w-64 bg-muted border border-border rounded-2xl shadow-lg overflow-hidden">
+                <div className="px-3 pt-3 pb-2 border-b border-border">
+                    <span className="text-xs font-semibold text-foreground">New Comment</span>
                 </div>
                 <div className="px-3 py-2 flex items-center gap-2">
                     <input
@@ -283,12 +283,12 @@ function NewCommentInput({ position, onSubmit, onCancel }: NewCommentInputProps)
                                 onCancel();
                             }
                         }}
-                        className="flex-1 bg-slate-950/60 border border-white/10 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-violet-500/50 focus:ring-1 focus:ring-violet-500/30 transition-all font-sans"
+                        className="flex-1 bg-muted border border-border rounded-lg px-3 py-1.5 text-xs text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all font-sans"
                     />
                     <button
                         onClick={() => text.trim() && onSubmit(text.trim())}
                         disabled={!text.trim()}
-                        className="p-1.5 rounded-lg bg-violet-600 text-white hover:bg-violet-500 disabled:opacity-30 disabled:cursor-not-allowed transition-all active:scale-90"
+                        className="p-1.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-30 disabled:cursor-not-allowed transition-all active:scale-90"
                     >
                         <Send className="w-3.5 h-3.5" />
                     </button>

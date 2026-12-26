@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import SessionProvider from "@/providers/SessionProvider";
@@ -8,23 +8,33 @@ import { Toaster } from "@/shared/components/ui/sonner";
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 
 export const metadata: Metadata = {
-    title: "Kidraw — Infinite Visual Workspace",
-    description: "The infinite visual workspace for modern engineering teams. Map, wireframe, and collaborate on a blazing-fast canvas.",
+    title: "Kidraw – Notes and whiteboards",
+    description: "Type and write by hand in notebooks, mark up PDFs, and draw together on an endless whiteboard.",
+};
+
+export const viewport: Viewport = {
+    width: "device-width",
+    initialScale: 1,
+    viewportFit: "cover",
+    themeColor: [
+        { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+        { media: "(prefers-color-scheme: dark)", color: "#111113" },
+    ],
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
     return (
-        <html lang="en" className="dark" suppressHydrationWarning>
+        <html lang="en" suppressHydrationWarning>
             <body className={`${inter.variable} font-sans antialiased`}>
                 <SessionProvider>
                     <ThemeProvider
                         attribute="class"
-                        defaultTheme="dark"
+                        defaultTheme="light"
                         enableSystem
                         disableTransitionOnChange
                     >
                         {children}
-                        <Toaster richColors />
+                        <Toaster richColors position="top-center" />
                     </ThemeProvider>
                 </SessionProvider>
             </body>

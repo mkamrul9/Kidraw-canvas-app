@@ -1,13 +1,5 @@
 import { create } from 'zustand';
 
-const broadcastCommentUpdate = (boardId: string) => {
-    fetch(`/api/board/${boardId}/presence`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'comment-update' }),
-    }).catch(console.error);
-};
-
 export type CommentAuthor = {
     id: string;
     name: string | null;
@@ -85,7 +77,6 @@ export const useCommentStore = create<CommentStore>((set, get) => ({
             set((state) => ({
                 comments: [newComment, ...state.comments],
             }));
-            broadcastCommentUpdate(boardId);
             return newComment;
         } catch (error) {
             console.error('Failed to create comment:', error);
@@ -111,7 +102,6 @@ export const useCommentStore = create<CommentStore>((set, get) => ({
                         : c
                 ),
             }));
-            if (boardId) broadcastCommentUpdate(boardId);
         } catch (error) {
             console.error('Failed to add reply:', error);
         }
@@ -133,7 +123,6 @@ export const useCommentStore = create<CommentStore>((set, get) => ({
                     c.id === commentId ? { ...c, ...updated } : c
                 ),
             }));
-            if (boardId) broadcastCommentUpdate(boardId);
         } catch (error) {
             console.error('Failed to toggle resolved:', error);
         }

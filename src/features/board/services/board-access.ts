@@ -154,22 +154,39 @@ export function resolveBoardCapabilities(
     return { role: 'none', capabilities: NO_CAPABILITIES, isCollaborator: false };
 }
 
+const ACCESS_FIELDS = {
+    id: true,
+    title: true,
+    description: true,
+    authorId: true,
+    isPublic: true,
+    publicRole: true,
+    revision: true,
+    createdAt: true,
+    updatedAt: true,
+    deletedAt: true,
+    collaborators: true,
+} as const;
+
 /**
- * Database-backed board access resolution.
+ * Database-backed board access resolution. Returns metadata only; load the canvas separately.
  */
 export async function getBoardAccess(
     boardId: string,
     user: AuthUser | null,
-    prismaClient?: any
+    prismaClient?: any,
+    options: { includeDeleted?: boolean } = {}
 ): Promise<BoardAccessResult> {
     const db = prismaClient || (await import('@/shared/lib/prisma')).default;
 
+    // Access checks run on every request, so they must not load the canvas or thumbnail.
     const board = await db.board.findUnique({
         where: { id: boardId },
-        include: { collaborators: true },
+        select: ACCESS_FIELDS,
     });
 
-    if (!board) {
+    // Boards in Trash behave as if they were gone, except for the trash actions themselves.
+    if (!board || (board.deletedAt && !options.includeDeleted)) {
         return {
             board: null,
             role: 'none',

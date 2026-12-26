@@ -107,15 +107,15 @@ export default function ShareModal({ isOpen, onClose }: { isOpen: boolean; onClo
     if (isReadOnly) {
         return (
             <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-                <DialogContent className="bg-[#0B0F19] text-slate-50 border-slate-700 sm:max-w-md">
+                <DialogContent className="bg-popover text-foreground border-border sm:max-w-md">
                     <DialogHeader>
                         <DialogTitle className="text-xl">Share Board</DialogTitle>
-                        <DialogDescription className="text-slate-400">
+                        <DialogDescription className="text-muted-foreground">
                             You are viewing this board in Read-Only mode.
                         </DialogDescription>
                     </DialogHeader>
                     <div className="py-4 text-center">
-                        <Button onClick={handleCopyLink} className="bg-violet-600 hover:bg-violet-700 text-white px-4 w-full">
+                        <Button onClick={handleCopyLink} className="bg-primary hover:bg-primary/90 text-primary-foreground px-4 w-full">
                             <Copy className="w-4 h-4 mr-2" /> Copy Link
                         </Button>
                     </div>
@@ -126,12 +126,12 @@ export default function ShareModal({ isOpen, onClose }: { isOpen: boolean; onClo
 
     return (
         <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-            <DialogContent className="bg-[#0B0F19] text-slate-50 border-slate-700 sm:max-w-md">
+            <DialogContent className="bg-popover text-foreground border-border sm:max-w-md">
                 <DialogHeader>
                     <DialogTitle className="text-xl flex items-center gap-2">
-                        <Users className="w-5 h-5 text-violet-400" /> Share Board
+                        <Users className="w-5 h-5 text-primary" /> Share Board
                     </DialogTitle>
-                    <DialogDescription className="text-slate-400">
+                    <DialogDescription className="text-muted-foreground">
                         Manage who can view or edit this whiteboard.
                     </DialogDescription>
                 </DialogHeader>
@@ -139,7 +139,7 @@ export default function ShareModal({ isOpen, onClose }: { isOpen: boolean; onClo
                 <div className="py-4 space-y-6">
                     {/* Invite by Email */}
                     <div className="space-y-3">
-                        <h3 className="text-sm font-semibold text-slate-300 flex items-center gap-2">
+                        <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
                             <UserPlus className="w-4 h-4" /> Invite Collaborators
                         </h3>
                         <form onSubmit={handleAddCollaborator} className="flex gap-2">
@@ -148,18 +148,18 @@ export default function ShareModal({ isOpen, onClose }: { isOpen: boolean; onClo
                                 type="email"
                                 value={newEmail}
                                 onChange={(e) => setNewEmail(e.target.value)}
-                                className="bg-slate-900 border-slate-700 text-slate-200 focus-visible:ring-violet-500 h-9"
+                                className="bg-muted border-border text-foreground focus-visible:ring-primary h-9"
                             />
                             <Select value={newRole} onValueChange={setNewRole}>
-                                <SelectTrigger className="w-28 bg-slate-900 border-slate-700 text-slate-200 focus:ring-violet-500 h-9">
+                                <SelectTrigger className="w-28 bg-muted border-border text-foreground focus:ring-primary h-9">
                                     <SelectValue />
                                 </SelectTrigger>
-                                <SelectContent className="bg-slate-900 border-slate-700 text-slate-200">
+                                <SelectContent className="bg-muted border-border text-foreground">
                                     <SelectItem value="viewer">Viewer</SelectItem>
                                     <SelectItem value="editor">Editor</SelectItem>
                                 </SelectContent>
                             </Select>
-                            <Button type="submit" disabled={isLoading} className="bg-violet-600 hover:bg-violet-700 text-white h-9">
+                            <Button type="submit" disabled={isLoading} className="bg-primary hover:bg-primary/90 text-primary-foreground h-9">
                                 Invite
                             </Button>
                         </form>
@@ -168,16 +168,16 @@ export default function ShareModal({ isOpen, onClose }: { isOpen: boolean; onClo
                         {collaborators.length > 0 && (
                             <div className="space-y-2 mt-4 max-h-32 overflow-y-auto pr-2 custom-scrollbar">
                                 {collaborators.map(c => (
-                                    <div key={c.id} className="flex items-center justify-between bg-slate-900/50 p-2 rounded-lg border border-slate-800">
+                                    <div key={c.id} className="flex items-center justify-between bg-muted p-2 rounded-lg border border-border">
                                         <div className="flex items-center gap-2">
                                             <div className="w-6 h-6 rounded-full bg-violet-900 flex items-center justify-center text-xs font-bold text-violet-200">
                                                 {c.email[0].toUpperCase()}
                                             </div>
-                                            <span className="text-sm text-slate-200 truncate max-w-[150px]">{c.email}</span>
+                                            <span className="text-sm text-foreground truncate max-w-[150px]">{c.email}</span>
                                         </div>
                                         <div className="flex items-center gap-2">
-                                            <span className="text-xs text-slate-400 uppercase">{c.role}</span>
-                                            <Button variant="ghost" size="sm" onClick={() => handleRemoveCollaborator(c.id)} className="h-6 w-6 p-0 text-slate-500 hover:text-red-400">
+                                            <span className="text-xs text-muted-foreground">{c.role}</span>
+                                            <Button variant="ghost" size="sm" onClick={() => handleRemoveCollaborator(c.id)} className="h-6 w-6 p-0 text-muted-foreground hover:text-red-400">
                                                 &times;
                                             </Button>
                                         </div>
@@ -187,17 +187,17 @@ export default function ShareModal({ isOpen, onClose }: { isOpen: boolean; onClo
                         )}
                     </div>
 
-                    <div className="w-full h-px bg-slate-800"></div>
+                    <div className="w-full h-px bg-muted"></div>
 
                     {/* Public Link Settings */}
                     <div className="flex items-center justify-between">
                         <div className="flex items-center space-x-3">
-                            <div className={`p-2 rounded-lg ${isPublic ? 'bg-emerald-500/20 text-emerald-400' : 'bg-slate-800 text-slate-400'}`}>
+                            <div className={`p-2 rounded-lg ${isPublic ? 'bg-emerald-500/20 text-emerald-400' : 'bg-muted text-muted-foreground'}`}>
                                 {isPublic ? <Globe className="w-5 h-5" /> : <Lock className="w-5 h-5" />}
                             </div>
                             <div>
                                 <p className="font-medium text-sm">{isPublic ? 'Public Link On' : 'Restricted'}</p>
-                                <p className="text-xs text-slate-400">{isPublic ? 'Anyone with the link can access' : 'Only you can access'}</p>
+                                <p className="text-xs text-muted-foreground">{isPublic ? 'Anyone with the link can access' : 'Only you can access'}</p>
                             </div>
                         </div>
                         <Switch 
@@ -210,16 +210,16 @@ export default function ShareModal({ isOpen, onClose }: { isOpen: boolean; onClo
                     {isPublic && (
                         <div className="space-y-4 animate-in fade-in slide-in-from-top-4 duration-300">
                             <div className="flex items-center justify-between">
-                                <p className="text-sm font-medium text-slate-300">Public Link Permissions</p>
+                                <p className="text-sm font-medium text-foreground">Public Link Permissions</p>
                                 <Select 
                                     value={publicRole} 
                                     onValueChange={(val) => handleUpdateSettings(isPublic, val)}
                                     disabled={isLoading}
                                 >
-                                    <SelectTrigger className="w-32 bg-slate-900 border-slate-700 text-slate-200 focus:ring-violet-500 h-9">
+                                    <SelectTrigger className="w-32 bg-muted border-border text-foreground focus:ring-primary h-9">
                                         <SelectValue />
                                     </SelectTrigger>
-                                    <SelectContent className="bg-slate-900 border-slate-700 text-slate-200">
+                                    <SelectContent className="bg-muted border-border text-foreground">
                                         <SelectItem value="viewer">Can View</SelectItem>
                                         <SelectItem value="editor">Can Edit</SelectItem>
                                     </SelectContent>
@@ -228,14 +228,14 @@ export default function ShareModal({ isOpen, onClose }: { isOpen: boolean; onClo
 
                             <div className="flex space-x-2">
                                 <div className="relative flex-1">
-                                    <LinkIcon className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
+                                    <LinkIcon className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
                                     <Input 
                                         readOnly 
                                         value={boardId ? `${window.location.origin}/board/${boardId}` : ''} 
-                                        className="bg-slate-900 border-slate-700 pl-9 pr-4 text-slate-300 h-9 focus-visible:ring-violet-500"
+                                        className="bg-muted border-border pl-9 pr-4 text-foreground h-9 focus-visible:ring-primary"
                                     />
                                 </div>
-                                <Button onClick={handleCopyLink} className="bg-violet-600 hover:bg-violet-700 text-white h-9 px-4">
+                                <Button onClick={handleCopyLink} className="bg-primary hover:bg-primary/90 text-primary-foreground h-9 px-4">
                                     <Copy className="w-4 h-4" />
                                 </Button>
                             </div>

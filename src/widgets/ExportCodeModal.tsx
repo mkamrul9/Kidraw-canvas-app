@@ -23,8 +23,8 @@ export default function ExportCodeModal() {
 
     return (
         <Dialog open={!!exportCodeContent} onOpenChange={(open) => !open && setExportCodeContent(null)}>
-            <DialogContent className="bg-[#0B0F19] border border-white/10 text-white sm:max-w-[700px] shadow-2xl rounded-2xl overflow-hidden p-0">
-                <DialogHeader className="px-6 py-4 border-b border-white/5 bg-[#05070B] flex flex-row items-center justify-between">
+            <DialogContent className="bg-popover border border-border text-foreground sm:max-w-[700px] shadow-lg rounded-2xl overflow-hidden p-0">
+                <DialogHeader className="px-6 py-4 border-b border-border bg-muted flex flex-row items-center justify-between">
                     <DialogTitle className="text-xl font-bold font-sans">{title}</DialogTitle>
                     <Button 
                         onClick={handleCopy}
@@ -34,7 +34,7 @@ export default function ExportCodeModal() {
                         {copied ? "Copied!" : "Copy Code"}
                     </Button>
                 </DialogHeader>
-                <div className="p-0 bg-[#0f172a] max-h-[60vh] overflow-auto">
+                <div className="p-0 bg-muted max-h-[60vh] overflow-auto">
                     <pre className={`text-sm ${codeColor} p-6 font-mono leading-relaxed`}>
                         <code>{exportCodeContent}</code>
                     </pre>

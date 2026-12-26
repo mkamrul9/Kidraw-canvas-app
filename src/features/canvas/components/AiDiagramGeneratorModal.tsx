@@ -65,18 +65,18 @@ export default function AiDiagramGeneratorModal({ isOpen, onClose }: AiDiagramGe
 
     return (
         <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/40 backdrop-blur-sm animate-in fade-in duration-200 p-4">
-            <div className="w-full max-w-lg bg-[#0B0F19] border border-white/10 rounded-2xl shadow-2xl overflow-hidden flex flex-col animate-in zoom-in-95 duration-200">
-                <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between bg-zinc-900/50">
+            <div className="w-full max-w-lg bg-popover border border-border rounded-2xl shadow-lg overflow-hidden flex flex-col animate-in zoom-in-95 duration-200">
+                <div className="px-5 py-4 border-b border-border flex items-center justify-between bg-muted">
                     <div className="flex items-center gap-3">
-                        <div className="p-2 bg-purple-500/20 rounded-lg">
-                            <Sparkles className="w-5 h-5 text-purple-400" />
+                        <div className="p-2 bg-primary/10 rounded-lg">
+                            <Sparkles className="w-5 h-5 text-primary" />
                         </div>
                         <div>
-                            <h2 className="text-lg font-bold text-white leading-tight">Text to Diagram</h2>
-                            <p className="text-xs text-slate-400">Powered by Gemini AI</p>
+                            <h2 className="text-lg font-bold text-foreground leading-tight">Text to Diagram</h2>
+                            <p className="text-xs text-muted-foreground">Powered by Gemini AI</p>
                         </div>
                     </div>
-                    <button onClick={onClose} className="p-2 hover:bg-white/5 rounded-lg text-slate-400 hover:text-white transition-colors">
+                    <button onClick={onClose} className="p-2 hover:bg-accent rounded-lg text-muted-foreground hover:text-foreground transition-colors">
                         <X className="w-5 h-5" />
                     </button>
                 </div>
@@ -86,7 +86,7 @@ export default function AiDiagramGeneratorModal({ isOpen, onClose }: AiDiagramGe
                         value={prompt}
                         onChange={(e) => setPrompt(e.target.value)}
                         placeholder="Describe a flow, architecture, or ERD... (e.g. 'Payment processing microservices architecture')"
-                        className="w-full h-32 px-4 py-3 bg-black/40 border border-white/10 rounded-xl text-white text-sm focus:outline-none focus:border-purple-500 resize-none"
+                        className="w-full h-32 px-4 py-3 bg-background border border-border rounded-xl text-foreground text-sm focus:outline-none focus:border-primary resize-none"
                         autoFocus
                         onKeyDown={(e) => {
                             if (e.key === 'Enter' && !e.shiftKey) {
@@ -99,14 +99,14 @@ export default function AiDiagramGeneratorModal({ isOpen, onClose }: AiDiagramGe
                     <div className="flex justify-end gap-2 mt-2">
                         <button 
                             onClick={onClose}
-                            className="px-4 py-2 text-sm font-semibold text-slate-300 hover:text-white hover:bg-white/5 rounded-xl transition-colors"
+                            className="px-4 py-2 text-sm font-semibold text-foreground hover:text-foreground hover:bg-accent rounded-xl transition-colors"
                         >
                             Cancel
                         </button>
                         <button 
                             onClick={handleGenerate}
                             disabled={!prompt.trim() || isGenerating}
-                            className="px-5 py-2 bg-purple-600 hover:bg-purple-500 disabled:opacity-50 disabled:hover:bg-purple-600 text-white text-sm font-bold rounded-xl flex items-center transition-all active:scale-95 shadow-lg shadow-purple-500/20"
+                            className="px-5 py-2 bg-primary hover:bg-primary/90 disabled:opacity-50 text-primary-foreground text-sm font-bold rounded-xl flex items-center transition-all active:scale-95 "
                         >
                             {isGenerating ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Send className="w-4 h-4 mr-2" />}
                             Generate

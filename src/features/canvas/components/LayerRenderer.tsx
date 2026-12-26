@@ -2,6 +2,7 @@
 
 import { Rect, Ellipse, Line, Text, Group, RegularPolygon, Star as KonvaStar, Arrow, Image as KonvaImage, Label, Tag } from 'react-konva';
 import Konva from 'konva';
+import { memo } from 'react';
 import useImage from 'use-image';
 import type { Layer } from '@/features/canvas/types';
 import { COMMENT_WIDTH, COMMENT_HEIGHT, DEFAULT_FONT_SIZE, DEFAULT_FONT_FAMILY } from '@/features/canvas/constants';
@@ -34,14 +35,22 @@ interface LayerRendererProps {
     onPdfPageChange?: (id: string, pageIndex: number) => void;
     isLowDetail?: boolean;
     isMagneticTarget?: boolean;
-    onDblClick?: (e: any) => void;
+    onDblClick?: (layer: Layer, e: Konva.KonvaEventObject<MouseEvent>) => void;
 }
 
 /**
  * Renders a single canvas layer as the appropriate Konva element.
  * Extracted from Board.tsx to isolate rendering logic from event handling.
  */
-export default function LayerRenderer({
+/** Whether dark text reads better than white on this color. */
+function isLight(color?: string): boolean {
+    const hex = color?.match(/^#([0-9a-f]{6})$/i)?.[1];
+    if (!hex) return true;
+    const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    return r * 0.299 + g * 0.587 + b * 0.114 > 150;
+}
+
+function LayerRenderer({
     layer,
     isSelected,
     isLocked,
@@ -115,7 +124,9 @@ export default function LayerRenderer({
             }
         },
         onClick: () => onClick(layer.id),
-        onDblClick: onDblClick,
+        onDblClick: (event: Konva.KonvaEventObject<MouseEvent>) => onDblClick?.(layer, event),
+        onDblTap: (event: Konva.KonvaEventObject<any>) => onDblClick?.(layer, event),
+        onTap: () => onClick(layer.id),
         onMouseEnter: () => {
             if (onMouseEnter) onMouseEnter(layer.id);
         },
@@ -174,7 +185,7 @@ export default function LayerRenderer({
                     width={layer.width}
                     height={layer.height}
                     fill={frameFill}
-                    stroke={isSelected ? '#8b5cf6' : 'rgba(255, 255, 255, 0.1)'}
+                    stroke={isSelected ? '#8b5cf6' : 'rgba(100, 116, 139, 0.45)'}
                     strokeWidth={isSelected ? 2 : 1}
                     cornerRadius={0}
                 />
@@ -209,7 +220,7 @@ export default function LayerRenderer({
                 width={layer.width}
                 height={layer.height}
                 fill="transparent"
-                stroke={isSelected ? '#8b5cf6' : 'rgba(255, 255, 255, 0.1)'}
+                stroke={isSelected ? '#8b5cf6' : 'rgba(100, 116, 139, 0.45)'}
                 strokeWidth={isSelected ? 2 : 1}
                 cornerRadius={12}
             />
@@ -412,7 +423,7 @@ export default function LayerRenderer({
     // ─── Geometric Shapes ───────────────────────────────
     if (layer.type === 'rectangle' || layer.type === 'ellipse' || layer.type === 'triangle' || layer.type === 'diamond' || layer.type === 'hexagon' || layer.type === 'star') {
         const textFontSize = Math.max(12, Math.min(layer.width, layer.height) * 0.2); // Responsive font size
-        const textCol = layer.fill === '#ffffff' || layer.fill === '#eab308' || layer.fill === '#f97316' ? '#0f172a' : '#ffffff';
+        const textCol = layer.dashPattern?.length || isLight(layer.fill) ? '#0f172a' : '#ffffff';
 
         const renderShapeContent = () => {
             if (isSketch && layer.type !== 'star' && !isLowDetail) { 
@@ -578,3 +589,6 @@ export default function LayerRenderer({
 
     return null;
 }
+
+// Panning and zooming re-render the board; unchanged layers can skip that work.
+export default memo(LayerRenderer);

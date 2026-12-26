@@ -1,14 +1,11 @@
 'use client';
 
 import { useCanvasStore } from '@/features/canvas/store/useCanvasStore';
-import { ZoomIn, ZoomOut, Share2, Map as MapIcon } from 'lucide-react';
-import { Button } from '@/shared/components/ui/button';
+import { ZOOM_MAX, ZOOM_MIN, ZOOM_STEP } from '@/features/canvas/constants';
+import { fitView } from '@/features/canvas/lib/fit-view';
+import { Map as MapIcon, Maximize, Redo2, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
 import { ToolButton } from '@/shared/components/ToolButton';
 import { useState, useRef, useEffect } from 'react';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/shared/components/ui/dialog';
-import { toast } from 'sonner';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/shared/components/ui/tooltip';
-
 
 const PADDING = 1000; // Extra padding around the world bounds
 
@@ -124,9 +121,9 @@ function MinimapOverlay() {
     };
 
     return (
-        <div className="bg-[#0B0F19] rounded-xl shadow-2xl border border-slate-700 p-2 w-56 h-36 relative overflow-hidden select-none flex items-center justify-center">
+        <div className="bg-popover rounded-xl shadow-sm border p-2 w-56 h-36 relative overflow-hidden select-none flex items-center justify-center">
             <div 
-                className="border border-slate-700 bg-white overflow-hidden rounded cursor-crosshair touch-none relative"
+                className="border bg-white overflow-hidden rounded cursor-crosshair touch-none relative"
                 style={{ width: mapWidth, height: mapHeight }}
             >
                 <svg
@@ -192,63 +189,43 @@ function MinimapOverlay() {
 }
 
 export default function ZoomHUD() {
-    const { zoom, setZoom, setCamera } = useCanvasStore();
+    const { zoom, setZoom, camera, setCamera, layers, undo, redo, history, historyStep, isLocked, isReadOnly } = useCanvasStore();
     const [showMinimap, setShowMinimap] = useState(false);
-    const [shareSetting, setShareSetting] = useState('VIEW');
 
-    const handleZoomIn = () => setZoom(Math.min(zoom * 1.2, 5));
-    const handleZoomOut = () => setZoom(Math.max(zoom / 1.2, 0.1));
-    const resetView = () => { setZoom(1); setCamera({ x: 0, y: 0 }); };
-
-    const copyLink = () => {
-        navigator.clipboard.writeText(window.location.href);
-        toast.success("Link copied!", { description: "Share setting applied." });
+    // Keep the middle of the screen where it is while zooming.
+    const zoomTo = (next: number) => {
+        const clamped = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, next));
+        const center = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+        setCamera({ x: center.x - ((center.x - camera.x) / zoom) * clamped, y: center.y - ((center.y - camera.y) / zoom) * clamped });
+        setZoom(clamped);
+    };
+    const showEverything = () => {
+        const view = fitView(layers, { width: window.innerWidth, height: window.innerHeight });
+        setZoom(view.zoom);
+        setCamera(view.camera);
     };
 
     return (
-        <TooltipProvider delayDuration={200}>
-            <div className="absolute z-[100] bottom-4 left-4 sm:bottom-6 sm:left-6 flex flex-col items-start gap-4 pointer-events-none">
+        <>
+            {!isReadOnly && (
+                <div className="absolute top-16 left-2 z-[90] flex rounded-xl border bg-popover p-1 shadow-sm md:top-auto md:bottom-3 md:left-3">
+                    <ToolButton size="sm" icon={<Undo2 />} label="Undo" shortcut="Ctrl Z" onClick={undo} disabled={historyStep === 0 || isLocked} />
+                    <ToolButton size="sm" icon={<Redo2 />} label="Redo" shortcut="Ctrl Y" onClick={redo} disabled={historyStep >= history.length - 1 || isLocked} />
+                </div>
+            )}
+            <div className="absolute right-3 bottom-3 z-[90] hidden flex-col items-end gap-2 md:flex">
                 {showMinimap && <MinimapOverlay />}
-
-                <div className="bg-[#0B0F19] rounded-xl shadow-2xl border border-slate-700 p-2 flex items-center gap-1 pointer-events-auto">
-                    <Dialog>
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <DialogTrigger asChild>
-                                    <Button variant="default" size="sm" className="h-8 bg-emerald-600 hover:bg-emerald-700 text-white text-xs px-3 mr-1 font-bold shadow-md"><Share2 className="w-3 h-3 mr-2" /> Share</Button>
-                                </DialogTrigger>
-                            </TooltipTrigger>
-                            <TooltipContent side="top" className="bg-slate-900 border-slate-700 text-white text-xs">Share Workspace</TooltipContent>
-                        </Tooltip>
-                        <DialogContent className="bg-[#0B0F19] border-slate-700 text-slate-50">
-                            <DialogHeader><DialogTitle className="text-white">Share Workspace</DialogTitle></DialogHeader>
-                            <div className="flex flex-col gap-4 py-4">
-                                <div className="flex items-center gap-2">
-                                    <span className="text-sm font-medium text-slate-300">Access Role:</span>
-                                    <select className="border border-slate-700 bg-[#0B0F19] text-white rounded p-2 text-sm outline-none w-full" value={shareSetting} onChange={(e) => setShareSetting(e.target.value)}>
-                                        <option value="VIEW">Viewer</option><option value="COMMENT">Commenter</option><option value="EDIT">Editor</option>
-                                    </select>
-                                </div>
-                                <Button onClick={copyLink} className="w-full bg-violet-600 hover:bg-violet-700 text-white">Copy Link</Button>
-                            </div>
-                        </DialogContent>
-                    </Dialog>
-
-                    <div className="w-[1px] h-6 bg-slate-700 mx-1"></div>
-
-                    <ToolButton icon={<MapIcon className="w-4 h-4" />} label="Toggle Minimap" onClick={() => setShowMinimap(!showMinimap)} isActive={showMinimap} size="sm" tooltipSide="top" />
-                    <ToolButton icon={<ZoomOut className="w-4 h-4" />} label="Zoom Out" onClick={handleZoomOut} size="sm" tooltipSide="top" />
-
-                    <Tooltip>
-                        <TooltipTrigger asChild>
-                            <div className="text-xs font-bold text-slate-300 w-12 text-center cursor-pointer hover:text-white select-none" onClick={resetView}>{Math.round(zoom * 100)}%</div>
-                        </TooltipTrigger>
-                        <TooltipContent side="top" className="bg-slate-900 border-slate-700 text-white text-xs">Reset View</TooltipContent>
-                    </Tooltip>
-
-                    <ToolButton icon={<ZoomIn className="w-4 h-4" />} label="Zoom In" onClick={handleZoomIn} size="sm" tooltipSide="top" />
+                <div className="flex items-center rounded-xl border bg-popover p-1 shadow-sm">
+                    <ToolButton size="sm" icon={<MapIcon />} label="Overview map" onClick={() => setShowMinimap(!showMinimap)} className={showMinimap ? 'bg-accent text-foreground' : ''} />
+                    <ToolButton size="sm" icon={<Maximize />} label="Show everything" onClick={showEverything} />
+                    <div className="mx-1 h-5 w-px bg-border" />
+                    <ToolButton size="sm" icon={<ZoomOut />} label="Zoom out" onClick={() => zoomTo(zoom / ZOOM_STEP)} />
+                    <button type="button" title="Back to 100%" onClick={() => zoomTo(1)} className="h-8 w-12 rounded-md text-xs font-medium tabular-nums text-muted-foreground hover:bg-accent hover:text-foreground">
+                        {Math.round(zoom * 100)}%
+                    </button>
+                    <ToolButton size="sm" icon={<ZoomIn />} label="Zoom in" onClick={() => zoomTo(zoom * ZOOM_STEP)} />
                 </div>
             </div>
-        </TooltipProvider>
+        </>
     );
 }
